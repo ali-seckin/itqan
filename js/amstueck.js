@@ -13,6 +13,7 @@ import { D, bereichText, abschnittName, esc, zahl, ayaWoerter } from './daten.js
 import * as Z from './zustand.js';
 import { seiteHTML, schriftenLaden, schrift, zeilenEinpassen, seitenText } from './mushaf.js';
 import { textLaden } from './suche.js';
+import { seitenDavor, startEinheit } from './blaettern.js';
 import { tx } from './sprache.js';
 
 const QUELLE = 'frei';
@@ -215,7 +216,7 @@ export async function lauf(h, idText, modus) {
     if (zw.erg.length > 0) {
       if (modus === 'weiter') weiter = true;
       else {
-        const ja = await h.dialog({ titel: tx('ueben.weitermachen'), html: `<p>${tx('ueben.du_hast_diesen_abschnitt_heute_schon', { n: zw.erg.length, n2: n0 })}</p>`, ja: tx('ueben.bei_aya_weiter', { a: zw.erg.length + 1 }), nein: tx('ueben.neu_beginnen') });
+        const ja = await h.dialog({ titel: tx('ueben.weitermachen'), html: `<p>${tx('ueben.du_hast_diesen_abschnitt_heute_schon', { n: zw.erg.length, n2: n0 })}</p>`, ja: tx('ueben.fortsetzen'), nein: tx('ueben.neu_beginnen') });
         if (ja === null || !h.ansichtGilt(nr)) return;   // Ansicht gewechselt: der Zwischenstand bleibt
         weiter = !!ja; if (!ja) Z.zwischenstandLoeschen(id, QUELLE);
       }
@@ -233,16 +234,17 @@ export async function lauf(h, idText, modus) {
     <div class="reihe" id="knoepfe"></div><div class="zeile2"><span class="unter" id="hinweis"></span></div></div></div>`;
   const seitenEl = app.querySelector('#seiten'), K = app.querySelector('#knoepfe'), H = app.querySelector('#hinweis'), ansage = app.querySelector('#ansage');
   const spans = vi => [...seitenEl.querySelectorAll(`.w[data-v="${vi}"]`)];
-  let zu = new Set();
+  let zu = new Set(), startI = 0;   // startI: erste gezeigte Einheit des Abschnitts (darüber steht die vorige Seite)
   h.wachHalten(true);
 
   // Seiten des laufenden Abschnitts aufbauen (am Anfang, nach jedem Abschnittswechsel und beim Drehen des Geräts)
   async function aufbauen(blaettern) {
-    const e = sitz.e, vorVi = e.v[0] - 1, kontext = vorVi >= 0 && e.von[1] > 1;   // die Āya davor bleibt zur Orientierung sichtbar
-    const kW = kontext ? ayaWoerter(vorVi) : [], davor = kontext ? [...new Set(kW.map(x => x[5]))].filter(p => !e.seiten.includes(p)).sort((a, b) => a - b) : [];
+    const e = sitz.e, vorVi = e.v[0] - 1, kontext = vorVi >= 0 && e.von[1] > 1;   // die Āya davor bleibt zur Orientierung sichtbar, nicht am Sūrenanfang (S10, Ali)
+    const kW = kontext ? ayaWoerter(vorVi) : [], davor = kontext ? seitenDavor(kW.map(x => x[5]), e.seiten) : [];
     const zeigeS = [...davor, ...e.seiten];
     dop = h.doppelseitig();
     const gezeigt = dop ? h.doppelseiten(zeigeS) : zeigeS.map(x => [x]);
+    startI = startEinheit(gezeigt, e.seiten);
     await Promise.all([schriftenLaden(gezeigt.flat()), ...kW.map(x => schrift(x[4]))]);
     if (!aktiv || !h.ansichtGilt(nr)) return false;
     zu = new Set(); for (let i = sitz.pos; i < e.ayat; i++) zu.add(e.v[0] + i);
@@ -265,6 +267,14 @@ export async function lauf(h, idText, modus) {
       if (dx) seitenEl.scrollBy({ left: dx, behavior: h.ruhig() ? 'auto' : 'smooth' });
     }
   }
+  // Steht die vorige Seite über dem Abschnitt und ist noch keine Āya bewertet: Ansicht am Abschnittsbeginn (S10)
+  function anAbschnitt() {
+    const el = startI > 0 && seitenEl.children[startI];
+    if (!el) return sichtbar(spans(sitz.vi)[0]);
+    const oben = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - oben - 8), behavior: 'auto' });
+  }
+  const amAnfang = () => sitz.pos === 0 && !sitz.offen;
   const ansagen = vi => textLaden().then(T => { if (ansage.isConnected) ansage.textContent = `${D.V[vi][0]}:${D.V[vi][1]} ${T.u[vi].join(' ')}`; }).catch(() => {});
 
   // Anzeige: Punkte des Abschnitts, ruhiger Zähler der ganzen Sitzung, Knöpfe
@@ -315,7 +325,7 @@ export async function lauf(h, idText, modus) {
     const ok = await aufbauen(true);
     beschaeftigt = false;
     if (!ok) return;
-    zeichne(); sichtbar(spans(sitz.vi)[0]);
+    zeichne(); if (amAnfang()) anAbschnitt(); else sichtbar(spans(sitz.vi)[0]);
   }
   function zuruecknehmen() {
     if (beschaeftigt) return;
@@ -367,7 +377,7 @@ export async function lauf(h, idText, modus) {
   const drehen = () => {
     if (!seitenEl.isConnected) { removeEventListener('resize', drehen); return; }
     clearTimeout(drehWarte);
-    drehWarte = setTimeout(async () => { if (!aktiv || beschaeftigt || h.doppelseitig() === dop) return; beschaeftigt = true; const ok = await aufbauen(false); beschaeftigt = false; if (ok) { zeichne(); sichtbar(spans(sitz.vi)[0]); } }, 160);
+    drehWarte = setTimeout(async () => { if (!aktiv || beschaeftigt || h.doppelseitig() === dop) return; beschaeftigt = true; const ok = await aufbauen(false); beschaeftigt = false; if (ok) { zeichne(); if (amAnfang()) anAbschnitt(); else sichtbar(spans(sitz.vi)[0]); } }, 160);
   };
   const tasten = ev => {
     if (!aktiv || !document.body.contains(seitenEl)) { removeEventListener('keydown', tasten); return; }
@@ -395,5 +405,5 @@ export async function lauf(h, idText, modus) {
   const ok = await aufbauen(false);
   if (!ok) return;
   zeichne();
-  if (sitz.pos) sichtbar(spans(sitz.vi)[0]);
+  if (sitz.pos) sichtbar(spans(sitz.vi)[0]); else if (startI > 0) anAbschnitt();
 }

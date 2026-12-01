@@ -58,6 +58,10 @@ export function geraeteSprache() {
   try { for (const l of navigator.languages || [navigator.language]) { const c = String(l).slice(0, 2).toLowerCase(); if (SPRACHEN.some(s => s.code === c && s.frei)) return c; } } catch { /* ohne Fenster */ }
   return 'de';
 }
+// Nach dem Löschen des Profils fragt die App wieder nach der Sprache, wie beim ersten Start
+export function spracheVergessen() {
+  try { localStorage.removeItem(MERKER); } catch { /* ohne Speicher ist nichts gemerkt */ }
+}
 export function spracheMerken(code) {
   try { localStorage.setItem(MERKER, code); } catch { /* ohne Speicher bleibt es bei Deutsch */ }
 }

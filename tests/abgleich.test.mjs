@@ -169,6 +169,47 @@ test('Anmelden ohne Profil auf leerem Konto: kein Profil; Konto löschen räumt 
   assert.equal(localStorage.getItem('itqan-abgleich'), null);
 });
 
+test('Zweitgerät: Konto auf dem anderen Gerät gelöscht, Schlüssel noch gültig: kein 409, die Sitzung endet, das Profil bleibt', async () => {
+  neueWelt(); an('aaa'); ueben(2); await einloggen('ali@test.de'); await A.abgleichen();
+  an('bbb', { profil: false }); await einloggen('ali@test.de');
+  assert.equal((await A.abgleichen()).art, 'uebernommen');
+  srv.kontoWeg('ali@test.de');                                   // auf Gerät aaa gelöscht; der Zugangsschlüssel von bbb gilt noch
+  frei(3); const kernVor = kern();
+  const r = await A.abgleichen();
+  assert.equal(r.art, 'konto_fehlt', 'statt „Der Abgleich stockt … 409“');
+  assert.equal(A.status().angemeldet, false); assert.equal(A.status().zustand, 'abgemeldet');
+  assert.equal(kern(), kernVor, 'das Profil auf dem Gerät bleibt');
+  assert.equal(localStorage.getItem('itqan-abgleich'), null);
+  assert.equal(localStorage.getItem('itqan-abgleich-lage'), null, 'keine stockende Lage bleibt zurück');
+  // Neu anmelden legt ein neues Konto an, das Profil wandert hinauf
+  await einloggen('ali@test.de');
+  assert.equal((await A.abgleichen()).art, 'umzug');
+  assert.equal(srv.profile.size, 1);
+});
+
+test('Zweitgerät ohne Profil, Konto fehlt: der Abgleich meldet ab statt 409', async () => {
+  neueWelt(); an('aaa'); ueben(2); await einloggen('ali@test.de'); await A.abgleichen();
+  an('bbb'); await einloggen('ali@test.de');
+  srv.kontoWeg('ali@test.de');
+  const r = await A.abgleichen();                                // Konto leer, Gerät hat ein Profil: es würde hochladen
+  assert.equal(r.art, 'konto_fehlt');
+  assert.equal(A.status().angemeldet, false);
+  assert.ok(Z.P, 'Profil bleibt');
+});
+
+test('Profil löschen meldet ab: das Konto holt das Profil nicht von selbst zurück', async () => {
+  neueWelt(); an('aaa'); ueben(2); await einloggen('ali@test.de'); await A.abgleichen();
+  frei(2);                                                        // noch im Ausgang
+  await A.abmelden(); Z.loeschen();                               // so ruft es die Oberfläche bei „Profil löschen“
+  assert.equal(A.status().angemeldet, false);
+  assert.equal(srv.sitzungen(), 0, 'auch der Server hat die Sitzung beendet');
+  assert.equal((await A.abgleichen()).art, 'abgemeldet');
+  assert.equal(Z.P, null, 'das Profil kommt nicht zurück');
+  assert.ok(srv.eintraege.length > 0, 'der Ausgang wurde vor dem Abmelden gesendet, der Stand auf dem Konto bleibt');
+  await einloggen('ali@test.de');
+  assert.equal((await A.abgleichen()).art, 'uebernommen', 'nach neuer Anmeldung kommt der Stand vom Konto');
+});
+
 test('Zufallsprobe: drei Geräte üben, gleichen mal ab, mal nicht, mal ohne Netz; am Ende sind alle gleich', async () => {
   for (const saat of [3, 17, 99]) {
     neueWelt();

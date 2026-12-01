@@ -16,7 +16,7 @@
  --akzentT:var(--akzent);--akzentF:var(--akzent);--akzentF2:var(--akzent2);--gutT:var(--gut);--gutF:var(--gut);--schlechtT:#eba188;--aufGut:#0d2230;--aufSchlecht:#0d2230;
  --liste:#16323f;--seite:#fbf5e6;--seite2:#f3ead3;--seitetext:#1f1a14;--hi:rgba(212,175,106,.20);--schleier:#d9ccae;--glow:rgba(233,207,149,.45);
  --schatten:0 10px 30px rgba(0,0,0,.35);--seitenrand:1px solid #c9a45c;color-scheme:dark}
-html{background:var(--bg);touch-action:manipulation;-webkit-text-size-adjust:100%}
+html{background:var(--bg);touch-action:manipulation;-webkit-text-size-adjust:100%;scroll-padding-top:calc(env(safe-area-inset-top,0px) + 20px)}
 body{min-height:100vh;min-height:100dvh;font-family:var(--fliess);font-variant-numeric:lining-nums;font-size:var(--s-text);line-height:1.45;color:var(--text);background:var(--bg);-webkit-tap-highlight-color:transparent}
 [data-modus=hell] body{background:radial-gradient(900px 500px at 50% -120px,#fbf3e2 0%,var(--bg) 70%) fixed}
 [data-modus=dunkel] body{background:radial-gradient(900px 600px at 50% -100px,#17394a 0%,var(--bg) 65%) fixed}
@@ -176,6 +176,13 @@ button.karte{font:inherit;color:inherit;cursor:pointer;min-height:56px}
 .einst-gruppe > summary::-webkit-details-marker{display:none}
 .einst-gruppe > summary::after{content:'▾';transition:transform .15s}
 .einst-gruppe[open] > summary::after{transform:rotate(180deg)}
+/* Feineinstellung Rubʿ/Ḥizb/Ǧuzʾ: kleines, zugeklapptes Untermenü unter der Länge der Abschnitte */
+.teil-wahl{margin-top:6px}
+.teil-wahl > summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;list-style:none;font-size:var(--s-klein);color:var(--leise)}
+.teil-wahl > summary::-webkit-details-marker{display:none}
+.teil-wahl > summary::after{content:'▾';transition:transform .15s}
+.teil-wahl[open] > summary::after{transform:rotate(180deg)}
+.teil-wahl > .wahl{margin-top:8px}
 .einst-gruppe .abschnitt{border:0;border-top:1px solid var(--rand);border-radius:0;background:none;box-shadow:none;margin:0;padding:16px 0}
 .schritt{display:inline-flex;align-items:center;gap:10px}
 .schritt button{width:44px;height:44px;border-radius:50%;border:1px solid var(--rand);background:var(--karte);color:inherit;font-size:var(--s-titel)}
@@ -262,14 +269,23 @@ button.karte:active{transform:scale(.99)}
 .textlink{background:none;border:0;color:var(--leise);font-size:var(--s-text);text-decoration:underline;text-underline-offset:3px;padding:8px}
 
 /* Navigation */
-.nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--rand);padding:8px env(safe-area-inset-right,0px) calc(env(safe-area-inset-bottom,0px) + 8px) env(safe-area-inset-left,0px)}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--rand);padding:8px env(safe-area-inset-right,0px) max(8px,calc(env(safe-area-inset-bottom,0px) - 12px)) env(safe-area-inset-left,0px)}
 [data-modus=hell] .nav{background:#fbf4e4}
 [data-modus=dunkel] .nav{background:#0d2230}
+/* Der Hintergrund läuft unter die Leiste weiter: Endet sie auf dem iPhone knapp über der Bildschirmkante, scheint dort kein Seiteninhalt durch */
+.nav::after{content:"";position:absolute;top:100%;left:0;right:0;height:80px;background:inherit}
 .nav div{display:flex;justify-content:space-around;width:100%;max-width:560px}
 .nav a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:var(--s-klein);color:var(--leise);text-decoration:none;padding:4px 10px;min-width:64px}
 .nav a.an{color:var(--akzentT)}
 [data-modus=dunkel] .nav a.an{color:var(--akzent2)}
 .nav svg{width:23px;height:23px}
+
+/* Band hinter der Statusleiste: erscheint erst beim Scrollen und läuft unter der Uhr weich aus, damit der Inhalt dort nicht mit ihr kollidiert.
+   Liegt unter der unteren Leiste, unter Vollbild und Dialogen. */
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top,0px) + 32px);z-index:19;pointer-events:none;opacity:0;transition:opacity .25s;
+  background:linear-gradient(to bottom,var(--bg) 0,color-mix(in srgb,var(--bg) 92%,transparent) calc(100% - 32px),color-mix(in srgb,var(--bg) 70%,transparent) calc(100% - 18px),transparent 100%);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent)}
+html.gescrollt body::before{opacity:1}
 
 /* Muṣḥaf-Seite */
 .seiten{display:flex;flex-direction:column;gap:18px}
@@ -322,6 +338,9 @@ html.tippt .nav{visibility:hidden;pointer-events:none}
 .w.fehler{--wbg:rgba(200,90,60,.25)}
 .w.alt{box-shadow:inset 0 -2px 0 rgba(200,90,60,.55)}
 .w.erstes{color:var(--seitetext)!important;--wbg:rgba(217,154,78,.35)}
+/* Verszeichen sind keine Wörter: beim Verdecken bleiben sie sichtbar (Einstellung „Verszeichen beim Verdecken“, data-vz="zu" verdeckt sie mit) */
+html:not([data-vz=zu]) .w.zu.ende{color:inherit!important;--wbg:transparent;cursor:default}
+html:not([data-vz=zu]) .w.zu.ende::before{animation:none}
 @keyframes puls{50%{background-color:rgba(183,119,47,.88)}}
 
 /* Üben */
@@ -513,9 +532,12 @@ html.tippt .nav{visibility:hidden;pointer-events:none}
 .vollbild-knopf{position:absolute;right:16px;bottom:8px;width:30px;height:30px;border-radius:9px;border:1px solid rgba(110,72,30,.25);background:rgba(255,250,240,.75);color:#7a5a2e;display:grid;place-items:center;opacity:.85;padding:0}
 .vollbild-knopf:hover,.vollbild-knopf:focus-visible{opacity:1}
 body.im-vollbild{overflow:hidden}
-.vollbild{position:fixed;inset:0;z-index:80;background:var(--bg);display:grid;place-items:center;touch-action:none;overscroll-behavior:none;
+.vollbild{position:fixed;inset:0;z-index:80;background:transparent;display:grid;place-items:center;touch-action:none;overscroll-behavior:none;
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-.vb-buehne{display:grid;place-items:center;width:100%;height:100%;overflow:hidden}
+.vb-buehne{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;position:relative}
+/* Hintergrund als eigene Ebene: beim Öffnen und Schließen blendet nur sie (opacity), die Seiten bleiben unberührt */
+.vb-grund{position:absolute;inset:0;background:var(--bg)}
+.vollbild.kommt .vb-grund,.vollbild.kommt .vb-zu,.vollbild.kommt .vb-regler,.vollbild.kommt .vb-pfeil,.vollbild.kommt .vb-buehne{opacity:0}
 .vb-buehne > *{grid-area:1/1}
 .vb-buehne .seite{margin:0;border-radius:4px;flex:none}
 .vb-seiten{display:flex;justify-content:center;align-items:center}
@@ -526,11 +548,14 @@ body.im-vollbild{overflow:hidden}
 [data-modus=dunkel] .vb-seiten.doppel .seite{outline-offset:2px;margin:3px}
 .vb-zu{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 10px);width:44px;height:44px;border-radius:50%;border:1px solid var(--rand);background:var(--karte);color:var(--leise);font-size:var(--s-klein);z-index:2}
 .vb-pfeil{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:64px;border:0;border-radius:12px;background:color-mix(in srgb,var(--bg) 60%,transparent);color:var(--text);font-size:34px;z-index:2}
-.vb-regler{position:absolute;left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 4px);height:44px;touch-action:none;cursor:pointer;z-index:3}
+.vb-regler{position:absolute;left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px);bottom:var(--vb-unten);height:44px;touch-action:none;cursor:pointer;z-index:3}
+/* Der Seitenregler liegt am Touchscreen über der unteren Systemzone, sonst wechselt iOS beim Ziehen die App (S08). Mit Maus bleibt er am Rand. */
+.vollbild{--vb-unten:max(56px,calc(env(safe-area-inset-bottom,0px) + 28px))}
+@media (hover:hover) and (pointer:fine){.vollbild{--vb-unten:calc(env(safe-area-inset-bottom,0px) + 4px)}}
 .vb-spur{position:absolute;left:18px;right:18px;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:color-mix(in srgb,var(--text) 22%,transparent)}
 .vb-griff{position:absolute;top:50%;width:22px;height:22px;margin:-11px -11px 0 0;border-radius:50%;background:var(--akzentF);border:2px solid var(--bg);box-shadow:0 2px 8px rgba(0,0,0,.35);right:calc(18px + (100% - 36px) * var(--f,0));transition:scale .15s}
 .vb-regler:active .vb-griff,.vb-regler:focus-visible .vb-griff{scale:1.3}
-.vb-vorschau{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 58px);z-index:4;min-width:160px;padding:10px 16px;border-radius:14px;background:rgba(36,36,40,.94);color:#fff;font-size:var(--s-text);line-height:1.5;text-align:end;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.vb-vorschau{position:absolute;bottom:calc(var(--vb-unten) + 54px);z-index:4;min-width:160px;padding:10px 16px;border-radius:14px;background:rgba(36,36,40,.94);color:#fff;font-size:var(--s-text);line-height:1.5;text-align:end;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 .vb-vorschau[hidden]{display:none}
 .vb-pfeil.links{left:calc(env(safe-area-inset-left,0px) + 2px)}
 .vb-pfeil.rechts{right:calc(env(safe-area-inset-right,0px) + 2px)}
@@ -1127,6 +1152,8 @@ html[data-stopp] .w.ende::after{content:attr(data-g);position:absolute;left:0;to
 html[data-stopp] .seite .wq{color:var(--sk-stopp);text-shadow:0 0 .6px var(--sk-stopp)}
 html[data-stopp] .w.zu{text-shadow:none!important}
 html[data-stopp] .w.zu.ende::after{display:none}
+html[data-stopp]:not([data-vz=zu]) .w.zu.ende{color:var(--sk-ende)!important;text-shadow:0 0 .3em var(--sk-glow)!important}
+html[data-stopp]:not([data-vz=zu]) .w.zu.ende::after{display:flex}
 html[data-stopp] .seite .w.zu .wq{text-shadow:none}
 html{--sk-glow:rgba(217,154,78,.55)}
 html[data-stopp="6"]{--sk-glow:rgba(230,160,60,.75)}
@@ -1140,9 +1167,9 @@ html[data-stopp="6"]{--sk-ende:#8f5410;--sk-stopp:#0f6a74}
 .stopp-wahl i{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.18)}
 .stopp-wahl i+i{margin-inline-start:-9px}
 /* Menüleiste mit fünf Reitern: der Muṣḥaf liegt in der Mitte und ist hervorgehoben */
-.nav a{min-width:56px;padding:4px 6px}
+.nav a{min-width:56px;padding:4px 2px}
 .nav a[data-r=mushaf]{color:var(--akzentT)}
-.nav a[data-r=mushaf] svg{box-sizing:content-box;width:26px;height:26px;padding:10px;margin-top:-26px;border-radius:50%;background:var(--akzent);color:var(--bg);border:3px solid var(--bg);position:relative;z-index:1;overflow:visible}
+.nav a[data-r=mushaf] svg{box-sizing:content-box;width:26px;height:26px;padding:10px;margin-top:-26px;margin-bottom:3px;border-radius:50%;background:var(--akzent);color:var(--bg);border:3px solid var(--bg);position:relative;z-index:1;overflow:visible}
 .nav a[data-r=mushaf].an svg{background:var(--akzent2)}.nav a[data-r=mushaf]{position:relative}.nav a[data-r=mushaf]::before{content:"";position:absolute;top:-22px;left:50%;width:52px;height:52px;margin-left:-26px;border-radius:50%;box-shadow:0 5px 16px rgba(0,0,0,.24),0 1px 4px rgba(0,0,0,.16);pointer-events:none}
 /* Mehr: die Einstellungen als große, farbige Karte */
 /* Muṣḥaf: die Seite steht oben, die Steuerung ist eine schmale Leiste, Gehe zu klappt darunter auf */
@@ -1304,6 +1331,7 @@ html{scrollbar-gutter:stable}
 .vb-pfeil{opacity:0;transition:opacity .45s}
 .vollbild.pfeile .vb-pfeil{opacity:.8}
 .vollbild.gezoomt.pfeile .vb-pfeil{opacity:.2}
+.vollbild.browserzoom{touch-action:manipulation}
 .uebs-blase{z-index:90}
 /* Version 1.90: helle Navigation mit deutlich hervorgehobenem aktiven Reiter, Diagramm mit Durchschnitt und Einzelwert */
 .nav a svg{box-sizing:content-box;padding:3px 14px;border-radius:999px;transition:background .15s}
@@ -1311,6 +1339,14 @@ html{scrollbar-gutter:stable}
 .nav a.an:not([data-r=mushaf]) svg{background:color-mix(in srgb, var(--akzent) 22%, transparent)}
 .nav a.an{font-weight:700}
 :where([data-modus=hell]) .nav a.an:not([data-r=mushaf]){color:#6e3f06}
+/* Menünamen: feste Zeilenhöhe, damit alle auf einer Grundlinie stehen (auch mit arabischer Schrift). Ein unsichtbares fettes Doppel
+   hält die Breite des fetten Namens frei: beim Wechsel des aktiven Menüs verschiebt sich nichts. */
+.nav-name{display:grid;justify-items:center;text-align:center;line-height:20px}
+.nav-name > span{grid-area:1/1}
+.nav-name > span + span{font-weight:700;visibility:hidden}
+/* Französisch hat die längsten Namen: bei großer Schrift wächst die Leiste nur bis 17 px, damit auf schmalen iPhones nichts über den Rand ragt */
+@media (max-width:429px){html[lang=fr] .nav a{font-size:min(var(--s-klein),17px)}}
+@media (max-width:359px){html[lang=fr] .nav a{font-size:13px}}
 .diagramm{position:relative;touch-action:pan-y;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:6px}
 .diagramm:focus-visible{outline:2px solid var(--akzent);outline-offset:3px}
 .diagramm div.gewaehlt{opacity:1;background:var(--akzentT)}
@@ -1331,10 +1367,7 @@ html{scrollbar-gutter:stable}
 .lk-ab[data-e="1"]{box-shadow:inset 3px 0 0 var(--schlecht);padding-inline-start:10px;margin-inline-start:-10px}
 .lk-ab .t small.lk-fehler{display:flex;align-items:center;gap:7px;margin-top:3px;color:var(--schlechtT);font-weight:700}
 /* Vollbild beim Wischen nach oben oder unten: Hintergrund und Bedienelemente blenden aus, die Seite wandert an ihren Platz */
-.vollbild.zieht{background:transparent}
-.vollbild.zieht::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:var(--vb-bg,1)}
-.vollbild.zieht .vb-buehne{position:relative;z-index:1}
-.vollbild.zieht .vb-zu,.vollbild.zieht .vb-regler,.vollbild.zieht .vb-vorschau{opacity:var(--vb-ui,1);transition:none}
+.vollbild.zieht .vb-zu,.vollbild.zieht .vb-regler,.vollbild.zieht .vb-vorschau{transition:none}
 .vollbild.zieht .vb-pfeil{opacity:0;transition:none}
 /* Store-App: keine Anleitung zum Installieren (die App ist ja installiert) */
 .nativ a[href="#installieren"]{display:none!important}

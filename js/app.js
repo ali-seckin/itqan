@@ -1,5 +1,5 @@
 // Itqān · Oberfläche
-import { D, ladeDaten, abschnittName, bereichText, zahl, prozent, esc, sureName, sureArabisch, juzVonSeite, juzVonVers, juzStart, ayaWoerter, schriftSeiten } from './daten.js';
+import { D, GLIEDERUNG, istTeil, ohneTon, ladeDaten, abschnittName, bereichText, zahl, prozent, esc, sureName, sureArabisch, juzVonSeite, juzVonVers, juzStart, ayaWoerter, schriftSeiten } from './daten.js';
 import * as Z from './zustand.js';
 import * as Lk from './lichtkarte.js';
 import { hintergrundSperren, hintergrundFreigeben, ueberlagerung, eigenerRueckschritt } from './sperre.js';
@@ -8,7 +8,7 @@ import * as Fehler from './fehler.js';
 import { abzeichen } from './abzeichen.js';
 import { navFest } from './navfest.js';
 import { SPENDE, spendeMoeglich, freitagFaellig, tagKey, SPENDE_MERKER, ruheRoute } from './unterstuetzen.js';
-import { Stapel, paarVon, einheitVon, doppelEntscheid } from './blaettern.js';
+import { Stapel, paarVon, einheitVon, doppelEntscheid, istGezoomt, wischSperre, seitenDavor, startEinheit } from './blaettern.js';
 import { seiteHTML, schriftenLaden, schrift, wortHTML, schriftAbgleichen, zeilenEinpassen, grenzenZeichnen, seitenText, wortText, textFuerLeser } from './mushaf.js';
 import { ornamentSVG, groesse, KLASSEN_TEXT, ornamentInfo } from './ornamente.js';
 import { VERSION, NEUIGKEITEN, RUECKMELDUNG_AN, UEBERGANG, andereVersion } from './version.js';
@@ -17,12 +17,12 @@ import { fuehrung, gesehen as tourGesehen, merken as tourMerken, zuruecksetzen a
 import * as S from './suche.js';
 import * as NL from './aehnlich.js';
 import * as AF from './abfragen.js';
-import { wahlZeichnen, ausAbschnitten, ausBereiche, zuBereichen, zuAbschnitten, istAlles, istLeer, seitenZahl, alles } from './auswahl.js';
+import { wahlZeichnen, ausAbschnitten, ausBereiche, zuBereichen, zuAbschnitten, istAlles, istLeer, seitenZahl, alles, einheitenZahl } from './auswahl.js';
 import * as RB from './rueckblick.js';
 import { UEBERSETZUNGEN, uebersetzungLaden } from './uebersetzung.js';
 import { fragen, glossar, tasten as hilfeTasten } from './hilfe.js';
-import { tx, alsHtml, gebiet, SPRACHEN, spracheMerken, durchlaufSetzen, spracheGewaehlt, geraeteSprache } from './sprache.js';
-import { NATIV, mitteilungMoeglich, mitteilungAn, mitteilungSchalten, mitteilungPlanen, mitteilungPruefen, kalenderDatei, profilSpiegeln, profilSpiegelHolen } from './nativ.js';
+import { tx, alsHtml, gebiet, SPRACHEN, spracheMerken, spracheVergessen, durchlaufSetzen, spracheGewaehlt, geraeteSprache } from './sprache.js';
+import { NATIV, mitteilungMoeglich, mitteilungAn, mitteilungSchalten, mitteilungPlanen, mitteilungPruefen, kalenderDatei, profilSpiegeln, profilSpiegelHolen, statusleiste } from './nativ.js';
 const komma = () => gebiet('komma') ?? ', ';
 
 const app = document.getElementById('app');
@@ -52,6 +52,7 @@ function themaAnwenden() {
     h.style.setProperty('--sm', sm / 100); h.style.setProperty('--tm', tm / 100);
     if (sm > 100) h.dataset.gross = '1'; else delete h.dataset.gross;
     const sk = stoppWahl(); if (sk === 'aus') delete h.dataset.stopp; else h.dataset.stopp = sk;   // Farbe der Stoppzeichen
+    if (Z.P.einst.vzZu) h.dataset.vz = 'zu'; else delete h.dataset.vz;   // Verszeichen beim Üben mit verdecken (Einstellung, Standard: sichtbar)
   }
 }
 dunkelMQ.addEventListener('change', themaAnwenden);
@@ -165,11 +166,12 @@ const arabischZeile = R => /[؀-ۿ]/.test(R.n) ? '' : `<span class="arz" lang="a
 const rangBand = r => `<div class="band rang-band"><span class="abz">${abzeichen(r)}</span><span>${tx('rangband.neuer_rang_was_das_bedeutet', { n: Z.RAENGE[r].n, de: Z.RAENGE[r].de })}</span></div>`;
 
 // ---------- Dialog (statt confirm): Titel, Inhalt, zwei Knöpfe; liefert true oder false ----------
-function dialog({ titel, html = '', ja = tx('dialog.ok'), nein = tx('dialog.abbrechen'), gefahr = false, jaLeise = false }) {
+// mehr: optionaler dritter Knopf (Text); wer ihn wählt, bekommt 'mehr' als Ergebnis
+function dialog({ titel, html = '', ja = tx('dialog.ok'), nein = tx('dialog.abbrechen'), gefahr = false, jaLeise = false, mehr = '' }) {
   return new Promise(fertig => {
     const d = document.createElement('div'); d.className = 'dialog';
     d.innerHTML = `<div class="dialog-karte" role="dialog" aria-modal="true" aria-label="${esc(titel)}"><h3>${esc(titel)}</h3><div class="dialog-text">${html}</div>
-      <div class="reihe">${nein ? `<button class="knopf leise klein" data-a="0">${esc(nein)}</button>` : ''}<button class="knopf ${gefahr ? 'schlecht' : jaLeise ? 'leise' : 'haupt'} klein" data-a="1">${esc(ja)}</button></div></div>`;
+      <div class="reihe">${nein ? `<button class="knopf leise klein" data-a="0">${esc(nein)}</button>` : ''}${mehr ? `<button class="knopf ${gefahr ? 'schlecht' : 'leise'} klein" data-a="2">${esc(mehr)}</button>` : ''}<button class="knopf ${gefahr ? 'schlecht' : jaLeise ? 'leise' : 'haupt'} klein" data-a="1">${esc(ja)}</button></div></div>`;
     const vorher = document.activeElement;   // nach dem Schließen kehrt der Fokus dorthin zurück
     hintergrundSperren(true);
     // Wechselt die Ansicht (auch über die Zurück-Taste), schließt der Dialog wie mit „Abbrechen“; das Ergebnis ist dann null statt false
@@ -184,7 +186,7 @@ function dialog({ titel, html = '', ja = tx('dialog.ok'), nein = tx('dialog.abbr
       if (ev.shiftKey && (!drin || document.activeElement === f[0])) { ev.preventDefault(); f[f.length - 1].focus(); }
       else if (!ev.shiftKey && (!drin || document.activeElement === f[f.length - 1])) { ev.preventDefault(); f[0].focus(); }
     };
-    d.onclick = ev => { const a = ev.target.closest('[data-a]'); if (a) zu(a.dataset.a === '1'); else if (ev.target === d) zu(false); };
+    d.onclick = ev => { const a = ev.target.closest('[data-a]'); if (a) zu(a.dataset.a === '1' ? true : a.dataset.a === '2' ? 'mehr' : false); else if (ev.target === d) zu(false); };
     addEventListener('keydown', taste, true); addEventListener('hashchange', weg);
     document.body.appendChild(d); d.querySelector('[data-a="1"]').focus();
   });
@@ -238,6 +240,17 @@ function speicherFehlerZeigen() {
   if (speicherGemeldet) return; speicherGemeldet = true;
   leiste('speicher-fehler', tx('app.speicher_fehler'), [...(Z.P ? [{ text: tx('profil.profil_sichern'), tun: () => profilSichern(), bleibt: true }] : []), { text: tx('hilfe.schliessen'), tun: () => { speicherGemeldet = false; } }]);
 }
+// Das Profil verlässt das Gerät: Lernprotokoll endet, die geplante Mitteilung der Store-App entfällt, Reste werden aufgeräumt
+function profilEntfernen() {
+  try { Forschung.zuruecksetzen()?.catch?.(() => {}); } catch (e) { fehlerMerken(e, 'reset-forschung'); }
+  if (mitteilungMoeglich) mitteilungSchalten(false).catch(() => {});
+  Z.loeschen(); geraetAufraeumen(); erststartZuruecksetzen();
+}
+// Ohne Profil beginnt die App wieder von vorn: Sprachwahl, Einführung und beim Üben die Erklärungen
+function erststartZuruecksetzen() {
+  spracheVergessen(); tourZuruecksetzen();
+  try { localStorage.removeItem(EINF_KEY); } catch (e) { /* ohne Speicher ist nichts gemerkt */ }
+}
 // Reste, die zu einem Profil gehören und beim Löschen oder beim Laden eines anderen Profils nicht liegen bleiben dürfen
 function geraetAufraeumen() {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith('itqan.ganz.') || ['itqan-sicherung-spaeter', 'itqan-uhr-ok'].includes(k)) localStorage.removeItem(k); } catch (e) { /* ohne Speicher gibt es nichts aufzuräumen */ }
@@ -247,6 +260,7 @@ function geraetAufraeumen() {
 // ---------- Gerät und Installation ----------
 const istInstalliert = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!globalThis.Capacitor?.isNativePlatform?.();
 const istTouch = () => matchMedia('(pointer: coarse)').matches;
+const istApple = () => globalThis.Capacitor?.getPlatform?.() === 'ios' || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // iPadOS meldet sich als Mac
 function geraet() {
   const ua = navigator.userAgent;
   if (/iPhone|iPod/.test(ua)) return 'iphone';
@@ -360,7 +374,7 @@ function rueckmeldung() {
   const P = Z.P;
   const info = [tx('rueckmeldung.itqan', { VERSION }), tx('rueckmeldung.geraet', { geraet: geraet(), a: alsHtml(istTouch() ? tx('rueckmeldung.touch') : ''), b: alsHtml(istInstalliert() ? tx('rueckmeldung.installiert') : tx('rueckmeldung.im_browser')) }),
     tx('rueckmeldung.bildschirm_fenster', { width: screen.width, height: screen.height, innerWidth, innerHeight }), tx('rueckmeldung.browser', { userAgent: alsHtml(navigator.userAgent) }), tx('rueckmeldung.anzeige', { a: alsHtml(sicher('anzeige', () => `s${navigator.standalone === true ? 1 : 0} d${matchMedia('(display-mode: standalone)').matches ? 1 : 0} v${(window.visualViewport?.scale ?? 1).toFixed(2)}/${Math.round(window.visualViewport?.offsetTop ?? 0)} ${location.host}`)) }),
-    P ? tx('rueckmeldung.druck_abschnitte_geuebt', { a: P.einst.ausgabe === 'v1' ? '1405' : '1421', b: alsHtml(P.einst.modus === 'anf' ? tx('rueckmeldung.anfaenger') : P.einst.modus === 'seite' ? tx('rueckmeldung.ganze_seiten') : tx('rueckmeldung.fortgeschritten')), abschnitte: P.summe.abschnitte }) : tx('rueckmeldung.noch_kein_profil'),
+    P ? tx('rueckmeldung.druck_abschnitte_geuebt', { a: P.einst.ausgabe === 'v1' ? '1405' : '1421', b: alsHtml(P.einst.modus === 'anf' ? tx('rueckmeldung.anfaenger') : P.einst.modus === 'seite' ? tx('rueckmeldung.ganze_seiten') : istTeil(P.einst.modus) ? teilName(P.einst.modus) : tx('rueckmeldung.fortgeschritten')), abschnitte: P.summe.abschnitte }) : tx('rueckmeldung.noch_kein_profil'),
     vorherigeAnsicht ? tx('rueckmeldung.zuletzt_geoeffnet', { vorherigeAnsicht: alsHtml(vorherigeAnsicht) }) : '', letzterFehler() ? tx('rueckmeldung.letzter_fehler', { fehler: alsHtml(letzterFehler()) }) : ''].filter(Boolean);
   let art = tx('allg.fehler');
   app.innerHTML = `<button class="zurueck" data-ziel="#profil">${zurueckPfeil}${tx('allg.profil')}</button>
@@ -479,7 +493,7 @@ function kurzSeite(was) {
   const von = herkunft('kurz');
   navSetzen(von === 'uebungen' ? 'uebungen' : 'heute');
   if (was === 'zeile') return zeileSeite();
-  const arten = [['seite', tx('kurz.seite'), tx('kurz.seite_t')], ['juz', tx('kurz.juz'), tx('kurz.juz_t')], ['uebergang', tx('kurz.uebergang'), tx('kurz.uebergang_t')], ['mitte', tx('kurz.mitte'), tx('kurz.mitte_t')], ...(D.modus === 'seite' ? [] : [['titel', tx('kurz.titel_aufgabe'), tx('kurz.titel_aufgabe_t')]])];
+  const arten = [['seite', tx('kurz.seite'), tx('kurz.seite_t')], ['juz', tx('kurz.juz'), tx('kurz.juz_t')], ['uebergang', tx('kurz.uebergang'), tx('kurz.uebergang_t')], ['mitte', tx('kurz.mitte'), tx('kurz.mitte_t')], ...(ohneTon(D.modus) ? [] : [['titel', tx('kurz.titel_aufgabe'), tx('kurz.titel_aufgabe_t')]])];
   app.innerHTML = `<button class="zurueck" data-ziel="#${von}">${zurueckPfeil}${von === 'uebungen' ? tx('allg.ueben') : tx('titel.heute')}</button>
     <div class="marke">${tx('kurz.titel')}<small>${tx('kurz.untertitel')}</small></div>
     <div class="kurz-liste">${arten.map(([k, l, t]) => `<button type="button" class="kurz-karte" data-k="${k}"><b>${l}<em>${tx('kurz.punkte_n', { n: Z.KURZ_PUNKTE[k] })}</em></b><span>${t}</span></button>`).join('')}
@@ -793,7 +807,7 @@ function start() {
   const defekt = sicher('defekt', () => Z.defektLesen(), null);   // ein beschädigter Stand wurde beim Laden beiseitegelegt: sagen, was war, und die Wege zurück zeigen
   const tageText = () => {
     const ganz = s.modus === 'seite';
-    const ids = ganz ? seitenZahl(s.sel) : (zuAbschnitten(s.sel) || D.A).length;
+    const ids = einheitenZahl(s.sel, s.modus, anfA);
     // Dauer nach dem Lernmodell als Spanne, wie später in den Einstellungen: von fehlerfrei bis zu dem Fall, dass viel Fälliges dazwischenkommt
     const sp = sicher('spanne', () => Z.khatmaSpanneFuer(ids, s.pensum), null) || { von: Math.ceil(ids / s.pensum), bis: 0 }, weit = sp.bis > sp.von;
     const dauer = istAlles(s.sel) ? (weit ? tx('start.hatma_spanne', { von: sp.von, bis: sp.bis }) : tx('start.eine_hatma_dauert_damit_etwa_tage', { a: sp.von }))
@@ -831,7 +845,10 @@ function start() {
   app.querySelector('#start-konto').onclick = () => { location.hash = '#konto'; };
   const ssb = app.querySelector('#start-schnapp'); if (ssb) ssb.onclick = () => app.querySelector('#start-schnapp-liste').classList.toggle('verdeckt');
   schnappschussBinden(app);
-  const dauerZeigen = () => { app.querySelector('#dauer').innerHTML = tageText(); };
+  const dauerZeigen = () => { const el = app.querySelector('#dauer'); if (el) el.innerHTML = tageText(); };
+  // Bei „Anfänger“ rechnet die Empfehlung mit der Anfänger-Gliederung (geladen ist hier die von Fortgeschritten)
+  let anfA = null;
+  fetch(GLIEDERUNG.anf.datei).then(r => r.ok ? r.json() : null).then(a => { if (!a) return; anfA = a; if (s.modus === 'anf') dauerZeigen(); }).catch(() => {});
   wahlZeichnen(app.querySelector('#auswahl'), s.sel, dauerZeigen, { leer: tx('auswahl.leer_start') });
   const p = d => { s.pensum = Math.min(30, Math.max(1, s.pensum + d)); app.querySelector('#pensum').textContent = s.pensum; app.querySelector('#dauer').innerHTML = tageText(); };
   app.querySelector('#minus').onclick = () => p(-1); app.querySelector('#plus').onclick = () => p(1);
@@ -850,6 +867,7 @@ function start() {
     if (Z.P) { location.replace('#heute'); return; }
     const bereich = leer ? [] : zuAbschnitten(s.sel);
     Z.neuesProfil({ name: app.querySelector('#name').value.trim(), pensum: s.pensum, reihenfolge: s.reihenfolge, bereich: null, thema: s.thema, modus: s.modus });
+    tourZuruecksetzen();   // neues Profil: die Erklärungen beim Üben kommen wieder, auch wenn das Gerät sie schon kennt
     Z.P.einst.zufall = s.zufall; Z.P.einst.hasanat = s.hasanat !== '0';
     // Auswahl als Āya-Bereiche merken; die Abschnitte dazu bestimmt die gewählte Gliederung beim Start
     if (bereich) Z.P.einst.auswahl = leer ? [] : zuBereichen(s.sel);
@@ -869,7 +887,7 @@ const STAND_TEXT = { nie: tx('stand_text.noch_nie_wiederholt'), neu: tx('allg.ne
 function abschnittMarke(e) {
   const st = Z.abschnittStand(e.id);
   // Ganze Seiten: zwei Seiten derselben Sūra sind sonst nicht zu unterscheiden, darum steht die Seitenzahl dabei
-  if (!e.nr) return `<strong class="ab-name" title="${STAND_TEXT[st]}">${abschnittName(e)}${D.modus === 'seite' && e.seiten?.length === 1 ? ` <span class="ab-seite">${tx('sucheseite.s', { vi: e.seiten[0] })}</span>` : ''}</strong>`;
+  if (!e.nr) return `<strong class="ab-name" title="${STAND_TEXT[st]}">${abschnittName(e)}${D.modus === 'seite' && e.seiten?.length === 1 ? ` <span class="ab-seite">${tx('sucheseite.s', { vi: e.seiten[0] })}</span>` : e.teil ? ` <span class="ab-seite">${teilName(e.teil)}</span> <span class="ab-nr st-${st}">${e.tnr}</span>` : ''}</strong>`;
   return `<strong class="ab-name">${sureName(e.von[0])} <span class="ab-nr st-${st}" title="${STAND_TEXT[st]}">${e.nr}</span><span class="nur-leser">${komma()}${STAND_TEXT[st]}</span></strong>`;
 }
 
@@ -880,9 +898,16 @@ function optionsListe(texte) {
   const teile = texte.flatMap(t => String(t).split(/<br\s*\/?>/));
   return `<div class="opt-liste unter">${teile.map(t => { const m = t.match(/^\s*<b>(.*?)<\/b>\s*([\s\S]*)$/); return m ? `<div class="opt"><span class="opt-name">${m[1].replace(/\s*[:：]\s*$/, '')}</span>${m[2]}</div>` : `<p class="opt-notiz">${t}</p>`; }).join('')}</div>`;
 }
-function modusWahl(jetzt, mitHinweis = true) {
+// Name der längeren Teile (Feineinstellung „Rubʿ/Ḥizb/Ǧuzʾ“)
+const teilName = m => m === 'rub' ? tx('moduswahl.rub') : m === 'hizb' ? tx('moduswahl.hizb') : tx('moduswahl.juz');
+// mitTeilen: nur in den Einstellungen, als kleines Untermenü unter den drei Modi (beim Anlegen des Profils nicht angeboten)
+function modusWahl(jetzt, mitHinweis = true, mitTeilen = false) {
   return `<div class="wahl" id="modus" style="margin-top:4px">${[['anf', tx('moduswahl.anfaenger')], ['fort', tx('moduswahl.fortgeschritten')], ['seite', tx('moduswahl.ganze_seiten')]].map(([w, l]) => `<button data-w="${w}" class="${jetzt === w ? 'an' : ''}">${l}</button>`).join('')}</div>
-    ${optionsListe([tx('moduswahl.anfaenger_jeder_abschnitt_ist_hoechstens'), tx('moduswahl.ganze_seiten_text'), ...(mitHinweis ? [tx('moduswahl.beim_wechsel_bleibt_dein_fortschritt')] : [])])}`;
+    ${optionsListe([tx('moduswahl.anfaenger_jeder_abschnitt_ist_hoechstens'), tx('moduswahl.ganze_seiten_text'), ...(mitHinweis ? [tx('moduswahl.beim_wechsel_bleibt_dein_fortschritt')] : [])])}
+    ${mitTeilen ? `<details class="teil-wahl"${istTeil(jetzt) ? ' open' : ''}><summary>${tx('moduswahl.teile_menue')}</summary>
+      <p class="unter">${tx('moduswahl.teile_hinweis')}</p>
+      <div class="wahl" id="modus-teil">${['rub', 'hizb', 'juz'].map(w => `<button data-w="${w}" class="${jetzt === w ? 'an' : ''}">${teilName(w)}</button>`).join('')}</div>
+      <p class="unter" style="margin-top:8px">${tx('moduswahl.teile_text')}</p></details>` : ''}`;
 }
 
 // ---------- Heute ----------
@@ -1121,12 +1146,12 @@ async function ueben(idText, quelle, fokusText) {
   // Neu lernen: die offene Lektion dieses Abschnitts (ph 0 Ḥifẓ, 1 Ḍabṭ)
   const L = quelle === 'lern' ? Z.lektionen().find(x => x.id === id) : null;
   if (quelle === 'lern' && !L) { location.replace('#lernen'); return; }
-  // Bei Zufall und Fehlerwiederholung: die Āya davor deutlich zeigen, damit man weiß, wo man ist
   const vorVi = e.v[0] - 1;
-  const kontext = vorVi >= 0 && e.von[1] > 1 && (E.reihenfolge === 'zufall' || art === 'fehler' || (art === 'stelle' && (!ABF || ABF.ctx)) || L?.st >= 1);   // ab dem zweiten Schritt: Einsatz aus der Āya davor
-  const kWoerter = kontext ? ayaWoerter(vorVi) : [];
-  const kSeiten = [...new Set(kWoerter.map(x => x[5]))];
-  const davorSeiten = kontext ? kSeiten.filter(p => !e.seiten.includes(p)).sort((a, b) => a - b) : [], zeigeS = [...davorSeiten, ...e.seiten];   // die Seite mit der Āya davor wird mitgezeigt
+  // Beginnt der Abschnitt mitten in einer Sūra, steht die Āya davor über ihm und ist hell markiert (S10, Vereinbarung mit Ali): Beginnt er oben
+  // auf einer Seite, liegt die vorige Seite darüber und erscheint beim Hochscrollen. Nicht am Sūrenanfang (Ali) und nicht bei Kurzübungen ohne Kontext.
+  const vorZeigen = vorVi >= 0 && e.von[1] > 1 && (!ABF || ABF.ctx);
+  const kWoerter = vorZeigen ? ayaWoerter(vorVi) : [];
+  const davorSeiten = vorZeigen ? seitenDavor(kWoerter.map(x => x[5]), e.seiten) : [], zeigeS = [...davorSeiten, ...e.seiten];   // die Seite mit der Āya davor wird mitgezeigt
   let dop = doppelseitig(), gezeigt = dop ? doppelseiten(zeigeS) : zeigeS.map(x => [x]), alleSeiten = gezeigt.flat();
   document.body.classList.toggle('doppelt', dop);
   await Promise.all([schriftenLaden(alleSeiten), ...kWoerter.map(x => schrift(x[4]))]);
@@ -1232,10 +1257,18 @@ async function ueben(idText, quelle, fokusText) {
     einbl.onclick = einblWeg;
   }
   const seitenEl = app.querySelector('#seiten');
-  const sOpt = { von: e.v[0], bis: e.v[1], zu, alt, klar: kontext ? new Set([vorVi]) : undefined, fst: Z.fehlerstellenSet(), wahl: true, get lage() { return !dop; } };
+  const sOpt = { von: e.v[0], bis: e.v[1], zu, alt, klar: vorZeigen ? new Set([vorVi]) : undefined, fst: Z.fehlerstellenSet(), wahl: true, get lage() { return !dop; } };
   seitenEl.classList.toggle('doppel', dop);
   seitenEl.innerHTML = dop ? gezeigt.map(g => paarHTML(g, sOpt)).join('') : zeigeS.map(p => seiteHTML(p, sOpt)).join('');
   zeilenEinpassen(seitenEl);
+  // Start am Abschnitt: Steht die vorige Seite (oder Doppelseite) darüber, rollt die Ansicht bis zum Anfang des Abschnitts.
+  // Die Kopfzeile der Übung rollt dabei mit weg; beim Hochscrollen kommen vorige Seite und Kopfzeile wieder.
+  function anAbschnitt() {
+    const i = startEinheit(gezeigt, e.seiten), el = seitenEl.children[i];
+    if (!(i > 0) || !el) return;
+    const oben = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + scrollY - oben - 8), behavior: 'auto' });
+  }
   // Handy drehen: Doppelseite im Querformat, einzelne Seiten im Hochformat. Die Seiten werden neu gesetzt, der Stand der Übung bleibt.
   async function seitenNeu() {
     const d = doppelseitig(); if (d === dop || !seitenEl.isConnected || rec?.state === 'recording') return;
@@ -1251,6 +1284,7 @@ async function ueben(idText, quelle, fokusText) {
     for (const vi of zg) spans(vi).forEach(s => s.classList.add('zmark'));
     ti = 0; hilfe = false; teile = [];   // ein halb aufgedeckter Teil beginnt von vorn
     zeichne();
+    if (!pos && phase === 'haupt' && !offen && !vorschau) anAbschnitt();   // noch nichts aufgedeckt: nach dem Drehen wieder am Abschnitt
   }
   let drehWarte = null;
   const drehen = () => { if (!seitenEl.isConnected) { removeEventListener('resize', drehen); return; } clearTimeout(drehWarte); drehWarte = setTimeout(seitenNeu, 160); };
@@ -1264,6 +1298,7 @@ async function ueben(idText, quelle, fokusText) {
     if (!zu) { lage.dataset.p = b.dataset.lage; lage.innerHTML = lageInfo(+b.dataset.lage); }
   };
   const spans = vi => [...seitenEl.querySelectorAll(`.w[data-v="${vi}"]`)];
+  const woerter = vi => spans(vi).filter(x => !x.classList.contains('ende'));   // die Wörter der Āya ohne ihr Verszeichen (das ist kein Wort)
   const K = app.querySelector('#knoepfe'), H = app.querySelector('#hinweis'), A = app.querySelector('#arten'), Zl = app.querySelector('#zaehler');
   // Āya in Teile bis zum jeweils nächsten Stoppzeichen zerlegen (Lā zählt nicht als Halt)
   function teileVon(vi) {
@@ -1338,7 +1373,7 @@ async function ueben(idText, quelle, fokusText) {
   // ---------- Fehlerwort mit Tastatur und Bildschirmleser ----------
   // Nach „Fehler“ sind die Wörter der Āya Knöpfe mit ihrem Wortlaut, beim Abhören alle Wörter des Abschnitts.
   // Ein Wort ist mit Tab erreichbar, die Pfeiltasten gehen von Wort zu Wort (links und unten = weiter im Text).
-  const wahlWoerter = () => !seitenEl.isConnected ? [] : vorschau ? (uebersetzungSprache() ? ayat.map(vi => spans(vi)[0]).filter(Boolean) : []) : abhoeren ? [...seitenEl.querySelectorAll('.w.in')] : markieren ? spans(liste[pos]) : [];
+  const wahlWoerter = () => !seitenEl.isConnected ? [] : vorschau ? (uebersetzungSprache() ? ayat.map(vi => spans(vi)[0]).filter(Boolean) : []) : abhoeren ? [...seitenEl.querySelectorAll('.w.in:not(.ende)')] : markieren ? woerter(liste[pos]) : [];
   function wahlSetzen() {
     const ws = wahlWoerter(), drin = new Set(ws);
     let fokusWeg = false;
@@ -1471,9 +1506,9 @@ async function ueben(idText, quelle, fokusText) {
       // Hilfe Wort für Wort: jedes Tippen deckt das nächste verdeckte Wort auf, die Āya zählt dann als „mit Hilfe“
       const hf = app.querySelector('#hilfe-frage'); if (hf) hf.onclick = () => { hilfeFrei = true; zeichne(); };
       const hb = app.querySelector('#hilfe'); if (hb) hb.onclick = () => {
-        hilfe = true; const s = spans(vi).find(x => x.classList.contains('zu'));
+        hilfe = true; const s = woerter(vi).find(x => x.classList.contains('zu'));   // das Verszeichen zählt nicht als Wort: nach dem letzten Wort ist die Āya aufgedeckt
         if (s) { s.classList.remove('zu', 'naechste'); s.classList.add('erstes'); }
-        if (!spans(vi).some(x => x.classList.contains('zu'))) return aufdecken();
+        if (!woerter(vi).some(x => x.classList.contains('zu'))) return aufdecken();
         zeichne();
       };
       const nb = app.querySelector('#neu-bewerten'); if (nb) nb.onclick = zuruecknehmen;
@@ -1682,11 +1717,11 @@ async function ueben(idText, quelle, fokusText) {
     const w = ev.target.closest('.w'); if (!w) return;
     const gedrueckt = () => { if (w.getAttribute('role') === 'button') w.setAttribute('aria-pressed', w.classList.contains('fmark') ? 'true' : 'false'); };
     if (abhoeren) {
-      if (!w.classList.contains('in')) return;
+      if (!w.classList.contains('in') || w.classList.contains('ende')) return;   // das Verszeichen ist keine Fehlerstelle
       markeUmschalten(w); gedrueckt(); ganzMerken(); return;
     }
     if (ganz && w.classList.contains('zu') && !vorschau) return ganzAufdecken();
-    if (markieren) { if (+w.dataset.v === liste[pos]) { markeUmschalten(w); gedrueckt(); } return; }
+    if (markieren) { if (+w.dataset.v === liste[pos] && !w.classList.contains('ende')) { markeUmschalten(w); gedrueckt(); } return; }
     if (w.classList.contains('zu') && +w.dataset.v === liste[pos] && !offen && !vorschau) aufdecken();
   };
   const tasten = ev => {
@@ -1783,7 +1818,7 @@ async function ueben(idText, quelle, fokusText) {
   // angefangene Übung von heute fortsetzen?
   const zw = art !== 'stelle' ? Z.zwischenstandLaden(id, quelle) : null;
   if (zw?.erg?.length && zw.erg.length <= ayat.length && zw.erg.every(x => ['ok', 'hilfe', 'fehler', 'zoegern'].includes(x))) {
-    const weiter = await dialog({ titel: tx('ueben.weitermachen'), html: `<p>${tx('ueben.du_hast_diesen_abschnitt_heute_schon', { n: zw.erg.length, n2: ayat.length })}</p>`, ja: zw.erg.length < ayat.length ? tx('ueben.bei_aya_weiter', { a: zw.erg.length + 1 }) : tx('allg.weiter'), nein: tx('ueben.neu_beginnen') });
+    const weiter = await dialog({ titel: tx('ueben.weitermachen'), html: `<p>${tx('ueben.du_hast_diesen_abschnitt_heute_schon', { n: zw.erg.length, n2: ayat.length })}</p>`, ja: tx('ueben.fortsetzen'), nein: tx('ueben.neu_beginnen') });
     if (weiter === null || !ansichtGilt(lauf)) return;   // Ansicht gewechselt: der Zwischenstand bleibt, die verlassene Übung tut nichts mehr
     if (weiter) {
       zw.erg.forEach((x, i) => { const vi = ayat[i]; erg[i] = x; status.set(vi, x); zu.delete(vi); spans(vi).forEach(s => { s.classList.remove('zu', 'alt'); s.classList.add(x); }); });
@@ -1801,7 +1836,7 @@ async function ueben(idText, quelle, fokusText) {
     } else ganzLoeschen();
   }
   zeichne();
-  if (pos) sichtbar(spans(ayat[Math.min(pos, ayat.length - 1)])[0]);
+  if (pos) sichtbar(spans(ayat[Math.min(pos, ayat.length - 1)])[0]); else anAbschnitt();
   // nächste Seiten schon laden
   const t3 = Z.tagesplan(); t3.plan.filter(x => !t3.fertig.includes(x) && x !== id).slice(0, 2).forEach(x => D.A[x] && schriftenLaden(D.A[x].seiten));
 }
@@ -1910,8 +1945,8 @@ async function mushaf(pText, aText) {
   document.body.classList.toggle('doppelt', dop);
   let abschnitte = [];
   const nrVon = vi => abschnitte.findIndex(e => vi >= e.v[0] && vi <= e.v[1]);
-  // Ganze Seiten: keine Tönung und keine Grenzlinien, die Seite ist die Einheit
-  const ganz = D.modus === 'seite';
+  // Ganze Seiten und Rubʿ/Ḥizb/Ǧuzʾ: keine Tönung und keine Grenzlinien, die Seite oder der Teil ist die Einheit
+  const ganz = ohneTon(D.modus);
   const optFuer = ss => { const ab = D.A.filter(e => e.seiten.some(x => ss.includes(x))); return ganz ? { fst: Z.fehlerstellenSet(), lage: !dop } : { lage: !dop, ton: vi => { const i = ab.findIndex(e => vi >= e.v[0] && vi <= e.v[1]); return i < 0 ? null : ab[i].id % 4; }, fst: Z.fehlerstellenSet(), grenzen: true }; };
   const knopfText = x => dop ? `${tx('allg.seiten')} ${paarVon(x).join(` ${tx('mushaf.und')} `)}` : `${tx('mushaf.seite_3')} ${x}`;
   const sureVon = ss => D.V[D.L[ss[0] - 1].find(z => z.w)?.w[0][1] ?? 0][0];
@@ -1937,6 +1972,7 @@ async function mushaf(pText, aText) {
     <div id="abschnitte">${abschnittHTML(seiten)}</div>`;
   menueZeichen('mushaf');   // Buch-Zeichen des Reiters vor der Überschrift, die Überschrift selbst bleibt klein
   const feld = app.querySelector('.blatt-feld'), blatt0 = app.querySelector('#seite');
+  const vbKnopf = blatt0.querySelector('#vollbild');   // wandert mit der aufgeschlagenen Seite (auch beim Sprung, wenn das alte Blatt schon fort ist)
   zeilenEinpassen(blatt0); grenzenZeichnen(blatt0);
   seitenText(blatt0); seiteHolen(blatt0.querySelector('.roller'), blatt0.querySelector(`.seite[data-p="${p}"]`));
   // Blättern: ein Pfad für Knöpfe, Tasten und Wischen. Die Nachbarblätter stehen fertig im DOM (js/blaettern.js), die Bewegung läuft nur mit transform.
@@ -1971,8 +2007,11 @@ async function mushaf(pText, aText) {
     beiStart: () => { blaseSchliessen(); },
     beiBefoerdert: (ss, el, r) => {
       seiten = ss; p = r < 0 ? ss[ss.length - 1] : ss[0];
-      seiteMerken(p); try { history.replaceState(history.state, '', '#mushaf/' + p); } catch (e) { /* ohne Verlauf geht es auch */ }
-      const knopf = app.querySelector('#vollbild'); if (knopf && knopf.parentNode !== el) el.appendChild(knopf);
+      seiteMerken(p);
+      // Solange das Vollbild offen ist oder sein Schritt aus dem Verlauf genommen wird, gehört der aktuelle Eintrag dem Vollbild:
+      // Eine Adresse dort löste beim Zurückgehen einen Wechsel und damit einen kompletten Neuaufbau aus. Das Vollbild setzt sie danach selbst.
+      if (!vbOffen && !eigenerRueckschritt()) try { history.replaceState(history.state, '', '#mushaf/' + p); } catch (e) { /* ohne Verlauf geht es auch */ }
+      if (vbKnopf && vbKnopf.parentNode !== el) el.appendChild(vbKnopf);
       kopfSetzen(); seiteHolen(el.querySelector('.roller'), el.querySelector(`.seite[data-p="${p}"]`));
       if (typeof requestIdleCallback === 'function') requestIdleCallback(untenSetzen, { timeout: 400 }); else setTimeout(untenSetzen, 120);   // Abschnittsliste im Leerlauf, nicht im Bild der Landung
     },
@@ -2028,25 +2067,46 @@ async function mushaf(pText, aText) {
 }
 
 // ---------- Vollbild: nur die Seite, Blättern nach rechts und links ----------
+// Muṣḥaf-Vollbild: eigene Überlagerung (auf iPhone und iPad ohne System-Vollbild). Öffnen und Schließen sind ein Übergang derselben Seite
+// zwischen ihrem Platz in der Ansicht und dem ganzen Schirm. Bewegt werden nur transform und opacity einzelner Ebenen (Web Animations,
+// läuft auf dem Compositor), nie eine geerbte Variable auf der ganzen Überlagerung: die müsste in jedem Bild alle Wörter neu bewerten.
+let vbOffen = false;   // offen bis zum Abbau; schützt vor einem zweiten Vollbild (Doppeltipp, schnelles Wiederöffnen) und vor fremden Adressen
 async function vollbild(start) {
+  if (vbOffen || eigenerRueckschritt()) return;   // das vorige schließt noch (sein Verlaufsschritt läuft): erst danach wieder öffnen
+  vbOffen = true;
   let p = start;
-  const v = document.createElement('div'); v.className = 'vollbild'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', tx('allg.mushaf'));
-  v.innerHTML = `<button class="vb-zu" aria-label="${tx('vollbild.vollbild_schliessen')}">✕</button><div class="vb-buehne"></div>
+  const v = document.createElement('div'); v.className = 'vollbild kommt'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', tx('allg.mushaf'));
+  v.innerHTML = `<div class="vb-grund"></div><button class="vb-zu" aria-label="${tx('vollbild.vollbild_schliessen')}">✕</button><div class="vb-buehne"></div>
     <button class="vb-pfeil links" aria-label="${tx('vollbild.naechste_seite')}">‹</button><button class="vb-pfeil rechts" aria-label="${tx('vollbild.vorige_seite')}">›</button>
     <div class="vb-regler" role="slider" tabindex="0" aria-label="${tx('vollbild.regler')}" aria-valuemin="1" aria-valuemax="604" aria-valuenow="${start}"><i class="vb-spur"></i><i class="vb-griff"></i></div><div class="vb-vorschau" hidden></div>`;
   document.body.appendChild(v); document.body.classList.add('im-vollbild');
-  try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); } catch (e) {}   // nicht abwarten: iPhone kennt es nicht
-  const buehne = v.querySelector('.vb-buehne');
+  // Auf iPhone und iPad kein echtes Vollbild des Systems: WebKit zeigt dort ein eigenes ✕, und wer im Vollbild dreht und es verlässt,
+  // behält verstellte Maße (gezoomte Seite, weißer Balken unten, verschobene Tastatur). Die Überlagerung füllt den Schirm auch so.
+  // Deshalb auch keine Meldung „… ist im Vollbildmodus“ von iOS (S07). In der Store-App blendet die Hülle stattdessen die Statusleiste aus.
+  if (!istApple()) try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {}); } catch (e) {}   // nicht abwarten
+  statusleiste(false);
+  const buehne = v.querySelector('.vb-buehne'), grund = v.querySelector('.vb-grund'), regler = v.querySelector('.vb-regler');
+  const bedien = [...v.querySelectorAll('.vb-zu,.vb-regler,.vb-vorschau')];   // blenden beim Übergang aus und ein
   const quer = () => innerWidth > innerHeight || doppelseitig();   // quer am Handy, PC und Tablet immer
   // Abschnitte farbig wie in der Muṣḥaf-Ansicht
-  const farben = x => { if (D.modus === 'seite') return { lage: !quer() }; const ab = D.A.filter(e => e.seiten.includes(x)); return { grenzen: true, lage: !quer(), ton: vi => { const e = ab.find(e => vi >= e.v[0] && vi <= e.v[1]); return e ? e.id % 4 : null; } }; };
+  const farben = x => { if (ohneTon(D.modus)) return { lage: !quer() }; const ab = D.A.filter(e => e.seiten.includes(x)); return { grenzen: true, lage: !quer(), ton: vi => { const e = ab.find(e => vi >= e.v[0] && vi <= e.v[1]); return e ? e.id % 4 : null; } }; };
   // Blättern: ein Pfad für Pfeile, Tasten, Wischen und Regler (js/blaettern.js). Die Nachbarblätter stehen fertig im DOM, die Bewegung läuft nur mit transform.
   let doppel = quer(), stapel = null, masseMerk = '', breiteW = innerWidth;
   const aktuell = () => stapel?.jetzt;
+  // Abstand von der Unterkante der Bühne bis zur Oberkante des Reglergriffs
+  const reglerPlatz = () => buehne.offsetTop + buehne.offsetHeight - (regler.offsetTop + 11);
+  // Die aufgeschlagene Seite bleibt mittig und rückt nur so weit hinauf, dass sie 8 px über dem Griff endet (Innenabstand: beim Zoomen bleibt
+  // die ganze Bühne nutzbar). Gemessen wird die fertig eingepasste Seite, die Probeseite ist ohne geladene Schriften niedriger.
+  const platzFuerRegler = el => {
+    const h = el.querySelector('.seite')?.offsetHeight, bh = buehne.clientHeight; if (!h || !bh) return;
+    buehne.style.paddingBottom = Math.max(0, Math.min(bh - h, 2 * (reglerPlatz() + 8) - bh + h)) + 'px';
+  };
   // Größe der Seiten: eine Messung je Fenstergröße (an einer Probeseite), nie beim Blättern. Querformat: Doppelseite wie im Buch.
   const groesse = () => {
     const bw = buehne.clientWidth || innerWidth, bh = buehne.clientHeight || innerHeight;
-    const breite = doppel ? Math.floor((bw - 28) / 2) : Math.min(bw, 900), hoehe = bh - 60;   // unten bleibt Platz für den Regler
+    // unten bleibt Platz für den Regler; die Einzelseite ist so breit wie der Schirm und muss deshalb auch unter dem ✕ bleiben
+    const kreuz = v.querySelector('.vb-zu'), oben = doppel ? 4 : kreuz.offsetTop + kreuz.offsetHeight - buehne.offsetTop + 2;
+    const breite = doppel ? Math.floor((bw - 28) / 2) : Math.min(bw, 900), hoehe = Math.min(bh - 60, bh - reglerPlatz() - 8 - oben);
     buehne.style.setProperty('--vb-sb', breite + 'px');
     const probe = document.createElement('div'); probe.className = 'blatt blatt-nb vb-seiten' + (doppel ? ' doppel' : ''); probe.innerHTML = seiteHTML(3, {});
     buehne.appendChild(probe); const h = probe.querySelector('.seite').offsetHeight; probe.remove();
@@ -2059,7 +2119,7 @@ async function vollbild(start) {
     el.innerHTML = ss.map(x => seiteHTML(x, farben(x))).join('');
     return el;
   };
-  const einsetzen = el => { zeilenEinpassen(el); grenzenZeichnen(el); seitenText(el); };
+  const einsetzen = el => { zeilenEinpassen(el); grenzenZeichnen(el); seitenText(el); if (!el.classList.contains('blatt-nb')) platzFuerRegler(el); };
   // Die aufgeschlagene Seite: Merken, Regler, Blase und Zoom
   const seiteGilt = ss => { p = ss[0]; seiteMerken(p); if (!zieht) reglerSetzen(p); blaseSchliessen(); pfeileZeigen(); };
   const zeigeStart = async () => {
@@ -2072,6 +2132,7 @@ async function vollbild(start) {
       beiStart: (cur, ziel) => { Z0.s = 1; Z0.x = 0; Z0.y = 0; cur.style.transform = ''; v.classList.remove('gezoomt'); seiteGilt(ziel); },   // der Zoom endet mit dem Blättern
       beiBefoerdert: (ss, el2, r) => { if (!r) { Z0.s = 1; Z0.x = 0; Z0.y = 0; v.classList.remove('gezoomt'); seiteGilt(ss); } } });
     seiteGilt(ss);
+    eintreten(el);
   };
   // Sprung (Regler): ohne Bewegung zur Seite
   const zeige = neu => { if (neu >= 1 && neu <= 604) stapel?.springen(neu); };
@@ -2102,9 +2163,17 @@ async function vollbild(start) {
     el.style.transform = s === 1 ? '' : `translate(${Z0.x}px, ${Z0.y}px) scale(${s})`;
     v.classList.toggle('gezoomt', s > 1);
   };
-  const mitteVon = () => [innerWidth / 2, innerHeight / 2];
+  // Mitte der ungezoomten Seite (sie steht wegen des Reglers nicht immer in der Fenstermitte)
+  const mitteVon = () => { const r = aktuell()?.getBoundingClientRect(); return r ? [r.left + r.width / 2 - Z0.x, r.top + r.height / 2 - Z0.y] : [innerWidth / 2, innerHeight / 2]; };
   const zoomAuf = (ns, px, py) => { const c = mitteVon(), f = ns / Z0.s; zoomSetzen(ns, (px - c[0]) - f * (px - c[0] - Z0.x), (py - c[1]) - f * (py - c[1] - Z0.y)); };
   const dopptipp = (px, py) => { if (Z0.s > 1) zoomSetzen(1, 0, 0); else zoomAuf(2.4, px, py); };
+  // Vergrößert (eigener Zoom oder Zoom der WebView): Wischen schließt nicht und blättert nicht (S09, Logik in blaettern.js)
+  const bz = () => window.visualViewport?.scale ?? 1;
+  let gesperrt = false;
+  const sperre = (finger, neu = false) => (gesperrt = wischSperre(gesperrt, { finger, eigen: Z0.s, browser: bz(), neu }));
+  // Hat die WebView selbst gezoomt (Pinch des Systems, oder die Seite war schon vor dem Öffnen vergrößert), gehören Verschieben und
+  // Herauszoomen ihr: touch-action gibt sie frei, unsere Gesten ruhen, bis der Maßstab wieder 1 ist.
+  const browserZoom = () => v.classList.toggle('browserzoom', istGezoomt(1, bz()));
   let x0 = null, y0 = null, pinch = null, pan = null, letzterTipp = 0, senkrecht = null, fx = 0, fz = 0, tempoX = 0;   // tempoX: Fingertempo waagerecht in px/ms
   // Nach oben oder unten wischen (Shared-Element-Übergang wie auf dem iPhone): Die Seite folgt zuerst dem Finger und wandert dann
   // fließend an ihren Platz in der normalen Ansicht dahinter. Hintergrund und Bedienelemente blenden dabei aus. Beim Loslassen läuft die
@@ -2112,11 +2181,14 @@ async function vollbild(start) {
   const SCHWELLE = 90;
   let mz = null, schliesst = false, zugX = 0, zugY = 0, zugB = 0, tempo = 0, letzterY = 0, letzteZeit = 0;
   const glatt = f => f * f * (3 - 2 * f);
-  const lauf = (ms, f) => new Promise(res => {   // f(k) mit k von 0 bis 1, auslaufend (ease-out)
-    const t0 = performance.now();
-    const schritt = jetzt => { const k = Math.min(1, (jetzt - t0) / ms); f(1 - Math.pow(1 - k, 3)); if (k < 1) requestAnimationFrame(schritt); else res(); };
-    requestAnimationFrame(schritt);
-  });
+  const AUSLAUF = 'cubic-bezier(.33,1,.68,1)';   // ease-out (kubisch), wie das Blättern
+  const ruhig = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Laufende Übergangsanimation: art 'ein' (Öffnen), 'feder' (zurückfedern), 'aus' (Schließen). nr verwirft späte Abschlüsse.
+  let anim = [], animArt = '', animNr = 0;
+  const animAus = () => { animNr++; for (const a of anim) try { a.cancel(); } catch (e) { /* schon weg */ } anim = []; animArt = ''; };
+  const deckung = b => ({ g: Math.max(0, 1 - b * 1.15), u: Math.max(0, 1 - b * 3.5) });   // Hintergrund und Bedienelemente bei Weg b
+  // Deckkraft von v0 auf 0, erreicht bei Weg null; die Zeitachse läuft von Weg b0 bis 1 (gleiche Kurve wie die Bewegung)
+  const ausblendKF = (v0, null0, b0) => { const k = (null0 - b0) / (1 - b0); return v0 <= 0 || k <= 0 ? [{ opacity: 0 }, { opacity: 0 }] : k >= 1 ? [{ opacity: v0 }, { opacity: 0 }] : [{ opacity: v0 }, { opacity: 0, offset: k }, { opacity: 0 }]; };
   const morphZiel = () => {
     const q = aktuell(), z = document.querySelector('#app #seite .paar') || document.querySelector('#app #seite .seite');
     if (!q || !z) return { tx: 0, ty: 0, s: 0.92 };
@@ -2128,43 +2200,86 @@ async function vollbild(start) {
     const q = aktuell(); if (!q) return; mz ||= morphZiel();
     const b = zugB, x = (1 - b) * zugX + b * mz.tx, y = (1 - b) * zugY + b * mz.ty, s = 1 + b * (mz.s - 1);
     q.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
-    v.style.setProperty('--vb-bg', String(Math.max(0, 1 - b * 1.15))); v.style.setProperty('--vb-ui', String(Math.max(0, 1 - b * 3.5)));
+    const d = deckung(b); grund.style.opacity = String(d.g); for (const e of bedien) e.style.opacity = String(d.u);
   };
-  const zugStart = () => { zugX = zugY = zugB = 0; tempo = 0; mz = null; v.classList.add('zieht'); const q = aktuell(); if (q) q.style.transition = ''; };
+  const bildVon = () => { const b = zugB; return `translate(${(1 - b) * zugX + b * mz.tx}px, ${(1 - b) * zugY + b * mz.ty}px) scale(${1 + b * (mz.s - 1)})`; };
+  const zugStart = () => {
+    animAus(); zugX = zugY = zugB = 0; tempo = 0; mz = null; v.classList.add('zieht');
+    const q = aktuell(); if (q) { q.style.transition = ''; q.style.transform = ''; q.style.willChange = 'transform'; }
+  };
   const zug = (dx, dy, zeit) => {
     if (letzteZeit) { const dt = zeit - letzteZeit; if (dt > 0) tempo = 0.7 * tempo + 0.3 * ((dy - letzterY) / dt); }
     letzterY = dy; letzteZeit = zeit;
     zugX = dx * 0.6; zugY = dy; zugB = 0.85 * glatt(Math.min(1, Math.abs(dy) / 260)); zeichne();
   };
-  const zugEnde = () => { v.classList.remove('zieht'); v.style.removeProperty('--vb-bg'); v.style.removeProperty('--vb-ui'); const q = aktuell(); if (q) q.style.transform = ''; zugX = zugY = zugB = 0; mz = null; };
-  const zugAus = () => {   // zurückfedern
-    const b0 = zugB, x0_ = zugX, y0_ = zugY; letzteZeit = 0;
-    lauf(260, k => { zugB = b0 * (1 - k); zugX = x0_ * (1 - k); zugY = y0_ * (1 - k); zeichne(); }).then(zugEnde);
+  const zugEnde = () => {
+    v.classList.remove('zieht'); grund.style.opacity = ''; for (const e of bedien) e.style.opacity = '';
+    const q = aktuell(); if (q) { q.style.transform = ''; q.style.willChange = ''; }
+    zugX = zugY = zugB = 0; mz = null;
+  };
+  const zugAus = () => {   // zurückfedern: vom jetzigen Bild zur Ruhelage, auf dem Compositor
+    letzteZeit = 0;
+    const q = aktuell(); if (!q || !mz || ruhig()) { zugEnde(); return; }
+    const d = deckung(zugB), opt = { duration: 260, easing: AUSLAUF, fill: 'forwards' };
+    animAus(); const nr = animNr; animArt = 'feder';
+    anim = [q.animate([{ transform: bildVon() }, { transform: 'translate(0px, 0px) scale(1)' }], opt), grund.animate([{ opacity: d.g }, { opacity: 1 }], opt), ...bedien.map(e => e.animate([{ opacity: d.u }, { opacity: 1 }], opt))];
+    anim[0].finished.then(() => { if (nr !== animNr) return; zugEnde(); animAus(); }, () => {});
+  };
+  // Die Muṣḥaf-Ansicht dahinter zeigt schon während des Schließens die aufgeschlagene Seite (ohne Neuaufbau, im Hintergrund)
+  const hintenFolgen = () => {
+    if (p === start || ansichtName() !== 'mushaf' || !mStapel || mStapel.einheit.includes(p) || mStapel.doppel !== doppelseitig()) return;
+    mStapel.springen(p);
   };
   const morphZu = () => {
     if (schliesst) return; schliesst = true; letzteZeit = 0;
+    stapel?.sofort();   // ein laufendes Blättern ist sofort am Ziel
     if (!v.classList.contains('zieht')) zugStart();
     mz ||= morphZiel();
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { schliessen(); return; }
-    const b0 = zugB, dauer = 230 + 230 * (1 - b0);
-    lauf(dauer, k => { zugB = b0 + (1 - b0) * k; zeichne(); }).then(schliessen);
+    hintenFolgen();
+    if (ruhig()) { schliessen(); return; }
+    const q = aktuell(); if (!q) { schliessen(); return; }
+    const b0 = zugB, dauer = 230 + 230 * (1 - b0), d = deckung(b0), opt = { duration: dauer, easing: AUSLAUF, fill: 'forwards' };
+    const von = bildVon(); zugB = 1; const bis = bildVon(); zugB = b0;
+    animAus(); animArt = 'aus';
+    anim = [q.animate([{ transform: von }, { transform: bis }], opt), grund.animate(ausblendKF(d.g, 1 / 1.15, b0), opt), ...bedien.map(e => e.animate(ausblendKF(d.u, 1 / 3.5, b0), opt))];
+    anim[0].finished.then(schliessen, () => {});
     setTimeout(schliessen, dauer + 200);   // falls das Fenster verdeckt ist und keine Bilder zeichnet
+  };
+  // Öffnen: die Seite wächst von ihrem Platz in der Ansicht auf den ganzen Schirm, Hintergrund und Bedienelemente blenden ein
+  const eintreten = q => {
+    v.classList.remove('kommt');
+    if (ruhig() || schliesst) return;
+    mz = null; const z = morphZiel(); mz = null;
+    const opt = { duration: 300, easing: AUSLAUF };
+    animAus(); const nr = animNr; animArt = 'ein';
+    anim = [q.animate([{ transform: `translate(${z.tx}px, ${z.ty}px) scale(${z.s})` }, { transform: 'translate(0px, 0px) scale(1)' }], opt),
+      grund.animate([{ opacity: 0 }, { opacity: 1 }], { ...opt, easing: 'ease-out' }), ...bedien.map(e => e.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], opt))];
+    anim[0].finished.then(() => { if (nr === animNr) animAus(); }, () => {});
   };
   const abstand = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mitteZwei = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  // Beginnt ein Finger senkrecht oder waagerecht zu ziehen und kommt ein zweiter dazu, endet das Ziehen ohne Folgen (der Zoom übernimmt)
+  const ziehenAbbrechen = () => { if (senkrecht) zugEnde(); else if (senkrecht === false) stapel?.loslassen(false); senkrecht = null; };
   v.addEventListener('touchstart', e => {
+    sperre(e.touches.length, e.touches.length === 1);
+    if (schliesst) { x0 = null; pinch = null; pan = null; return; }
+    if (animArt === 'ein') animAus();   // wer schon während des Öffnens greift, hat die Seite sofort an ihrem Platz
     if (e.target.closest('.vb-regler,.vb-zu,.vb-pfeil')) { x0 = null; return; }
-    if (e.touches.length === 2) { pinch = { d: abstand(e.touches), s: Z0.s, m: mitteZwei(e.touches), x: Z0.x, y: Z0.y }; x0 = null; pan = null; return; }
+    if (browserZoom()) { ziehenAbbrechen(); x0 = null; pinch = null; pan = null; return; }
+    if (e.touches.length >= 2) { ziehenAbbrechen(); pinch = { d: abstand(e.touches), s: Z0.s, m: mitteZwei(e.touches), x: Z0.x, y: Z0.y }; x0 = null; pan = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; pinch = null; senkrecht = null; fx = x0; fz = e.timeStamp; tempoX = 0;
     v.style.transition = ''; pan = Z0.s > 1 ? { x: x0, y: y0, zx: Z0.x, zy: Z0.y } : null;
   }, { passive: true });
   v.addEventListener('touchmove', e => {
+    if (v.classList.contains('browserzoom') && !schliesst) return;   // die WebView verschiebt und zoomt selbst
     e.preventDefault();
+    if (schliesst) return;
+    sperre(e.touches.length);
     if (pinch && e.touches.length === 2) {
       const ns = Math.min(4, Math.max(1, pinch.s * abstand(e.touches) / pinch.d)), m = mitteZwei(e.touches), c = mitteVon(), f = ns / pinch.s;
       zoomSetzen(ns, (m[0] - c[0]) - f * (pinch.m[0] - c[0] - pinch.x), (m[1] - c[1]) - f * (pinch.m[1] - c[1] - pinch.y));
     } else if (pan && e.touches.length === 1) zoomSetzen(Z0.s, pan.zx + e.touches[0].clientX - pan.x, pan.zy + e.touches[0].clientY - pan.y);
-    else if (x0 != null && Z0.s === 1 && e.touches.length === 1) {
+    else if (x0 != null && !gesperrt && e.touches.length === 1) {
       const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
       if (senkrecht == null && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) { senkrecht = Math.abs(dy) > 1.3 * Math.abs(dx); letzteZeit = 0; if (senkrecht) zugStart(); }
       if (senkrecht) zug(dx, dy, e.timeStamp);
@@ -2172,10 +2287,16 @@ async function vollbild(start) {
     }
   }, { passive: false });
   v.addEventListener('touchend', e => {
-    if (pinch) { if (e.touches.length < 2) pinch = null; x0 = null; return; }
-    if (x0 == null) return;
+    if (schliesst) return;
+    if (pinch) {   // bleibt nach dem Zoomen ein Finger liegen, schiebt er die vergrößerte Seite weiter (nie Wischen)
+      if (e.touches.length < 2) { pinch = null; const t = e.touches[0]; pan = t && Z0.s > 1 ? { x: t.clientX, y: t.clientY, zx: Z0.x, zy: Z0.y } : null; }
+      x0 = null; return;
+    }
+    if (x0 == null) { if (!e.touches.length) pan = null; return; }
+    sperre(e.touches.length);
     const px = e.changedTouches[0].clientX, py = e.changedTouches[0].clientY, dx = px - x0, dy = py - y0; x0 = null; pan = null;
-    if (senkrecht && Z0.s === 1) {   // nach oben oder nach unten gewischt
+    if (senkrecht && gesperrt) { ziehenAbbrechen(); return; }   // zur Sicherheit: gezoomt endet ein angefangenes Ziehen ohne Schließen
+    if (senkrecht) {   // nach oben oder nach unten gewischt
       senkrecht = null;
       if ((Math.abs(dy) > SCHWELLE || (Math.abs(tempo) > 0.6 && Math.abs(dy) > 30)) && Math.abs(dy) > 1.5 * Math.abs(dx)) morphZu(); else zugAus();
       return;
@@ -2186,7 +2307,7 @@ async function vollbild(start) {
       if (Date.now() - letzterTipp < 320) { letzterTipp = 0; dopptipp(px, py); } else letzterTipp = Date.now();
       return;
     }
-    if (Z0.s === 1 && (Math.abs(dx) > 45 || (Math.abs(tempoX) > 0.5 && Math.abs(dx) > 20 && tempoX * dx > 0)) && Math.abs(dx) > Math.abs(dy)) stapel?.loslassen(true, dx > 0 ? 1 : -1, Math.abs(tempoX));   // an den Enden des Buches federt die Seite zurück; ein kurzer, schneller Wisch blättert auch
+    if (!gesperrt && (Math.abs(dx) > 45 || (Math.abs(tempoX) > 0.5 && Math.abs(dx) > 20 && tempoX * dx > 0)) && Math.abs(dx) > Math.abs(dy)) stapel?.loslassen(true, dx > 0 ? 1 : -1, Math.abs(tempoX));   // an den Enden des Buches federt die Seite zurück; ein kurzer, schneller Wisch blättert auch
     else if (waag) zurueckFedern();
   });
   v.addEventListener('touchcancel', () => { x0 = null; pan = null; pinch = null; if (senkrecht) zugAus(); else if (senkrecht === false) stapel?.loslassen(false); senkrecht = null; });
@@ -2199,13 +2320,17 @@ async function vollbild(start) {
     const w = ev.target.closest('.w'); if (!w) { blaseSchliessen(); return; }
     tippZeit = setTimeout(() => uebersetzungZeigen(+w.dataset.v), 300);
   });
+  // iOS: der Pinch der WebView beginnt mit gesturestart. Ist sie nicht schon vergrößert, zoomt nur unsere eigene Seite.
+  const keinSystemZoom = e => { if (!istGezoomt(1, bz())) e.preventDefault(); };
+  v.addEventListener('gesturestart', keinSystemZoom); v.addEventListener('gesturechange', keinSystemZoom);
+  window.visualViewport?.addEventListener('resize', browserZoom); browserZoom();
   v.addEventListener('wheel', e => {
     if (!e.ctrlKey && Z0.s === 1) return;
     e.preventDefault(); zoomAuf(Z0.s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.02 : 0.004)), e.clientX, e.clientY);
   }, { passive: false });
   v.addEventListener('dblclick', e => { if (!e.target.closest('.vb-regler,.vb-zu,.vb-pfeil')) dopptipp(e.clientX, e.clientY); });
   // Seitenregler: Beim Ziehen zeigt eine kleine Vorschau Sūra, Ǧuzʾ und Seite, die Seite folgt dem Finger. Im Muṣḥaf liegt Seite 1 rechts.
-  const regler = v.querySelector('.vb-regler'), griff = regler.querySelector('.vb-griff'), vorschau = v.querySelector('.vb-vorschau');
+  const griff = regler.querySelector('.vb-griff'), vorschau = v.querySelector('.vb-vorschau');
   const ersteAya = x => { for (const z of D.L[x - 1]) if (z?.w) return z.w[0][1]; return 0; };
   const seitenInfo = x => { const vi = ersteAya(x); return [`${D.V[vi][0]}. ${sureName(D.V[vi][0])}`, tx('allg.guz_nr', { j: juzVonVers(vi) }), tx('lichtkarte.seite', { p: x })]; };
   let zieht = false, verz = null, ausblenden = null;
@@ -2228,16 +2353,26 @@ async function vollbild(start) {
   const lageMQ = matchMedia('(orientation: landscape)');
   addEventListener('resize', anpassen); addEventListener('orientationchange', anpassen); lageMQ.addEventListener('change', anpassen);
   // Die aufgeschlagene Seite gilt nach dem Schließen auch für die Ansicht darunter (nur solange dort noch der Muṣḥaf steht)
-  const nachziehen = () => { if (p !== start && ansichtName() === 'mushaf') location.replace('#mushaf/' + p); };
+  // Erst wenn der eigene Verlaufsschritt zurückgenommen ist: Adresse ohne Ansichtswechsel setzen (replaceState), die Ansicht springt ohne
+  // Neuaufbau (meist schon beim Schließen geschehen). Danach wird geprüft, ob im Vollbild gedreht wurde.
+  const nachziehen = () => {
+    if (p !== start && ansichtName() === 'mushaf') {
+      try { history.replaceState(history.state, '', '#mushaf/' + p); } catch (e) { location.replace('#mushaf/' + p); }
+      if (!mStapel) zeige(); else if (!mStapel.einheit.includes(p)) mStapel.springen(p);
+    }
+    ansichtAnlass();
+  };
   const beiVollbild = () => { if (!document.fullscreenElement && v.isConnected) schliessen(); };
   // Zurück-Taste und Wechsel der Ansicht schließen das Vollbild, der Fokus bleibt darin (gemeinsame Hilfe für Überlagerungen)
   const ende = ueberlagerung(v, grund => {
-    removeEventListener('keydown', tasten); removeEventListener('resize', anpassen); removeEventListener('orientationchange', anpassen); lageMQ.removeEventListener('change', anpassen); stapel?.zerstoeren(); document.removeEventListener('fullscreenchange', beiVollbild);
+    vbOffen = false; animAus();
+    window.visualViewport?.removeEventListener('resize', browserZoom); removeEventListener('keydown', tasten); removeEventListener('resize', anpassen); removeEventListener('orientationchange', anpassen); lageMQ.removeEventListener('change', anpassen); stapel?.zerstoeren(); document.removeEventListener('fullscreenchange', beiVollbild);
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     clearTimeout(tippZeit); clearTimeout(verz); clearTimeout(warte);
-    blaseSchliessen(); v.remove(); document.body.classList.remove('im-vollbild');
-    setTimeout(ansichtPruefen, 0);   // im Vollbild gedreht: die Ansicht dahinter folgt jetzt
-    if (grund === 'zurueck') nachziehen();
+    blaseSchliessen(); v.remove(); document.body.classList.remove('im-vollbild'); statusleiste(true);
+    // im Vollbild gedreht: die Ansicht dahinter folgt jetzt (auch wenn das Gerät die Maße erst später meldet). Beim eigenen Schließen
+    // geschieht das in nachziehen, erst nach dem Verlaufsschritt, damit ein Neuaufbau schon die neue Adresse liest.
+    if (grund === 'zurueck') nachziehen(); else if (grund !== 'selbst') ansichtAnlass();
   }, { hinter: [app, nav], escape: () => morphZu(), fokus: () => v.querySelector('.vb-zu') });
   function schliessen() { ende(nachziehen); }
   v.querySelector('.vb-zu').onclick = morphZu;
@@ -2297,7 +2432,7 @@ function diagrammHTML() {
   const sz = { s: zahl(schnitt) }, schnittText = !schnitt ? '' : w ? tx('profil.dia_schnitt_woche', sz) : m ? tx('profil.dia_schnitt_monat', sz) : tx('profil.dia_schnitt_tag', sz);
   return `<div class="diagramm-kopf"><div class="titel-klein">${titel}</div><button type="button" class="diagramm-wechsel" id="diagramm-wechsel" aria-label="${tx('profil.diagramm_wechseln')}"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 20v-8M12 20V5M18 20v-5"/></svg></button></div>
     ${schnitt ? `<div class="dia-zeile"><span class="dia-schnitt-text">${schnittText}</span></div>` : ''}
-    <div class="diagramm-huelle"><div class="diagramm" tabindex="0" role="group" aria-label="${tx('profil.diagramm_aria', { titel, a: zahl(summe), b: zahl(max) })}">${reihe.map(x => `<div class="${x.p ? '' : 'leer'}" style="height:${x.p ? Math.max(4, 100 * x.p / max) : 3}%" data-d="${esc(name(x))}" data-p="${esc(tx('kurz.punkte_n', { n: x.p }))}"></div>`).join('')}${schnitt ? `<b class="dia-schnitt" style="bottom:${Math.min(100, 100 * schnitt / max)}%"></b>` : ''}</div>
+    <div class="diagramm-huelle"><div class="diagramm" tabindex="0" role="group" aria-label="${tx('profil.diagramm_aria', { titel, a: zahl(summe), b: zahl(max) })}">${reihe.map(x => `<div class="${x.p ? '' : 'leer'}" style="height:${x.p ? Math.max(4, 100 * x.p / max) : 3}%" data-d="${esc(name(x))}" data-p="${esc(tx('kurz.punkte_n', { n: x.p }))}"${x.a ? ` data-a="${esc(tx('profil.dia_abschnitte', { n: x.a, z: zahl(x.a) }))}"` : ''}></div>`).join('')}${schnitt ? `<b class="dia-schnitt" style="bottom:${Math.min(100, 100 * schnitt / max)}%"></b>` : ''}</div>
     <div class="dia-fenster" hidden role="status"></div></div>
     <div class="klein-zeile"><span>${links}</span><span>${rechts}</span></div>`;
 }
@@ -2333,14 +2468,14 @@ function profil() {
   app.querySelector('#sichern').onclick = async () => { if (await profilSichern()) profil(); };
   app.querySelector('#spende-oeffnen')?.addEventListener('click', () => spendeFenster(false));
   const diaBlock = app.querySelector('#diagramm-block');
-  // Tippen oder Darüberwischen öffnet ein kleines Fenster mit Datum und Punkten über dem Balken; ein Tipp daneben oder auf dasselbe Fenster schließt es
+  // Tippen oder Darüberwischen öffnet ein kleines Fenster mit Datum, Punkten und abgeschlossenen Abschnitten über dem Balken; ein Tipp daneben oder auf dasselbe Fenster schließt es
   const diaWerte = () => {
     const huelle = diaBlock.querySelector('.diagramm-huelle'), fl = diaBlock.querySelector('.diagramm'), fenster = diaBlock.querySelector('.dia-fenster'); if (!fl || !fenster) return;
     const balken = [...fl.querySelectorAll(':scope > div')]; let sel = -1, vorher = -1, bewegt = false, druck = false;
     const waehlen = i => {
       sel = i; balken.forEach((b, k) => b.classList.toggle('gewaehlt', k === i));
       if (i < 0) { fenster.hidden = true; fenster.textContent = ''; return; }
-      fenster.innerHTML = `<span>${esc(balken[i].dataset.d)}</span><b>${esc(balken[i].dataset.p)}</b>`; fenster.hidden = false;
+      fenster.innerHTML = `<span>${esc(balken[i].dataset.d)}</span><b>${esc(balken[i].dataset.p)}</b>${balken[i].dataset.a ? `<span>${esc(balken[i].dataset.a)}</span>` : ''}`; fenster.hidden = false;
       const hr = huelle.getBoundingClientRect(), br = balken[i].getBoundingClientRect(), fw = fenster.offsetWidth, fh = fenster.offsetHeight;
       const mitte = br.left + br.width / 2 - hr.left, links = Math.max(0, Math.min(hr.width - fw, mitte - fw / 2));
       fenster.style.left = links + 'px'; fenster.style.top = (br.top - hr.top - fh - 10) + 'px'; fenster.style.setProperty('--pfeil', Math.max(12, Math.min(fw - 12, mitte - links)) + 'px');
@@ -2416,6 +2551,7 @@ async function abgleichStill(sofort = false) {
 function abgleichErgebnis(r) {
   if (!r) return;
   if (r.neuLaden) { location.reload(); return; }
+  if (r.art === 'konto_fehlt') toast(tx('konto.konto_fehlt'), 6000);   // auch im stillen Lauf: das Konto gibt es nicht mehr, die Sitzung ist beendet
   const z = sicher('konto-zustand', () => Ab.status().zustand, ''), anders = z !== kontoZustand; kontoZustand = z;
   if (r.aufgebaut) { themaAnwenden(); neuZeichnen(); }
   else if (anders && ['heute', 'profil'].includes(ansichtName()) && ansichtRuhig()) neuZeichnen();   // Hinweis „braucht deine Entscheidung“ oder „stockt“ kommt oder geht
@@ -2445,7 +2581,14 @@ const LOESCH_ALTER = 10 * 60 * 1000;   // Konto löschen: älter darf die Anmeld
 function kontoSeite() {
   const lauf0 = zeigeNr;
   navSetzen(Z.P ? 'profil' : null);
-  let email = '';
+  let email = '', mitProfil = false;   // mitProfil: beim Konto löschen auch das Profil auf diesem Gerät löschen
+  const kontoGeloescht = () => {
+    art9Vergessen();
+    if (!mitProfil || !Z.P) { toast(tx('konto.geloescht_ok')); return zeichne(); }   // Profil behalten: weiter im Menü, jetzt abgemeldet
+    try { Z.schnappschuss('vor dem Löschen'); } catch (e) { fehlerMerken(e, 'konto-profil'); }
+    profilEntfernen(); toast(tx('konto.geloescht_mit_profil_ok'));
+    location.hash = '#sprachwahl';
+  };
   const kopf = `<button class="zurueck" data-ziel="${Z.P ? '#profil' : '#start'}">${zurueckPfeil}${Z.P ? tx('allg.profil') : tx('allg.zurueck')}</button>
     <div class="marke">${tx('konto.titel')}<small>${tx('konto.untertitel')}</small></div>`;
   const meldung = (t, fehler) => { const m = app.querySelector('#k-meldung'); if (m) { m.textContent = t || ''; m.classList.toggle('warnung', !!fehler); } };
@@ -2464,7 +2607,7 @@ function kontoSeite() {
     if (!ansichtGilt(lauf0)) { if (r.neuLaden) location.reload(); return; }
     if (r.art === 'konflikt') return konflikt(r);
     if (r.neuLaden || (!hatteProfil && Z.P)) { location.hash = '#heute'; location.reload(); return; }
-    const fehl = { kein_profil: tx('konto.kein_profil'), abgemeldet: tx('konto.abgemeldet'), offline: tx('konto.fehler_netz') }[r.art];
+    const fehl = { kein_profil: tx('konto.kein_profil'), abgemeldet: tx('konto.abgemeldet'), konto_fehlt: tx('konto.konto_fehlt'), offline: tx('konto.fehler_netz') }[r.art];
     if (fehl) { toast(fehl); return zeichne(); }
     if (r.art === 'fehler') { toast(klar(r.text) || tx('konto.fehler_allg', { text: alsHtml(String(r.text)) }), 4200); return zeichne(); }
     if (r.art === 'wartet') { toast(tx('konto.status_ok')); return zeichne(); }
@@ -2499,8 +2642,10 @@ function kontoSeite() {
       });
       app.querySelector('#k-aus').onclick = async () => { if (await dialog({ titel: tx('konto.abmelden_titel'), html: `<p class="unter">${tx('konto.abmelden_text')}</p>`, ja: tx('konto.abmelden') })) { await Ab.abmelden(); toast(tx('konto.abgemeldet_ok')); zeichne(); } };
       app.querySelector('#k-loeschen').onclick = async () => {
-        if (!await dialog({ titel: tx('konto.loeschen_titel'), html: `<p class="unter">${tx('konto.loeschen_text')}</p>`, ja: tx('konto.loeschen_ja'), gefahr: true })) return;
-        try { await Ab.kontoLoeschen({ hoechstAlter: LOESCH_ALTER }); art9Vergessen(); toast(tx('konto.geloescht_ok')); zeichne(); }
+        const w = await dialog({ titel: tx('konto.loeschen_titel'), html: `<p class="unter">${(Z.P ? tx('konto.loeschen_text') : tx('konto.loeschen_text_ohne_profil'))}</p>`, ja: Z.P ? tx('konto.loeschen_ja') : tx('konto.loeschen'), mehr: Z.P ? tx('konto.loeschen_mit_profil') : '', gefahr: true });
+        if (!w) return;
+        mitProfil = w === 'mehr';
+        try { await Ab.kontoLoeschen({ hoechstAlter: LOESCH_ALTER }); kontoGeloescht(); }
         catch (e) {
           if (!(e instanceof Ab.AnmeldungAltFehler)) return meldung(fehlerText(e), true);
           // Die Anmeldung liegt länger zurück: Vor dem endgültigen Löschen bestätigt ein neuer Code, dass wirklich der Inhaber löscht
@@ -2512,14 +2657,14 @@ function kontoSeite() {
     } else if (schritt === 'loeschcode') {
       app.innerHTML = kopf + `<div class="abschnitt"><p class="unter">${tx('konto.loeschen_code', { email: alsHtml(esc(email)) })}</p>
         <div class="feld" style="margin-top:12px"><input type="text" id="k-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="${tx('konto.code')}" aria-label="${tx('konto.code')}"></div>
-        <div class="reihe" style="margin-top:12px"><button class="knopf schlecht" id="k-pruefen">${tx('konto.loeschen_ja')}</button><button class="knopf leise klein" id="k-zurueck">${tx('dialog.abbrechen')}</button></div>
+        <div class="reihe" style="margin-top:12px"><button class="knopf schlecht" id="k-pruefen">${(mitProfil ? tx('konto.loeschen_mit_profil') : tx('konto.loeschen_ja'))}</button><button class="knopf leise klein" id="k-zurueck">${tx('dialog.abbrechen')}</button></div>
         <p class="unter" id="k-meldung" role="alert" style="margin-top:10px"></p></div>`;
       const feld = app.querySelector('#k-code'), knopf = app.querySelector('#k-pruefen'); feld.focus(); enter(feld, knopf);
       app.querySelector('#k-zurueck').onclick = () => zeichne('drin');
       knopf.onclick = () => lauf(knopf, async () => {
         const c = feld.value.replace(/\D/g, ''); if (c.length < 6) return meldung(tx('konto.fehler_code'), true);
         try { await Ab.codePruefen(email, c); } catch (e) { return meldung(codeFehler(e), true); }
-        try { await Ab.kontoLoeschen({ hoechstAlter: LOESCH_ALTER }); art9Vergessen(); toast(tx('konto.geloescht_ok')); zeichne(); } catch (e) { meldung(fehlerText(e), true); }
+        try { await Ab.kontoLoeschen({ hoechstAlter: LOESCH_ALTER }); kontoGeloescht(); } catch (e) { meldung(fehlerText(e), true); }
       });
     } else if (schritt === 'code') {
       app.innerHTML = kopf + `<div class="abschnitt"><p class="unter">${tx('konto.code_gesendet', { email: alsHtml(esc(email)) })}</p>
@@ -3173,7 +3318,7 @@ function einstellungen() {
       <p class="unter" style="margin-top:8px">${tx('einstellungen.beide_madani_drucke_mit_ihren_eigenen')}</p>
     </div>
     <div class="abschnitt"><h3>${tx('einstellungen.was_du_wiederholst')}</h3><div id="auswahl"></div><div class="hinweisbox verdeckt" id="heute-frage" role="status"></div></div>
-    <div class="abschnitt"><h3>${tx('einstellungen.laenge_der_abschnitte')}</h3>${modusWahl(E.modus || 'fort')}</div>
+    <div class="abschnitt"><h3>${tx('einstellungen.laenge_der_abschnitte')}</h3>${modusWahl(E.modus || 'fort', true, true)}</div>
     <div class="abschnitt" id="pensum-block"><h3>${tx('einstellungen.abschnitte_pro_tag')}</h3><p class="unter">${tx('einstellungen.fuer_alle_tage_gleich_oder_pro_wochentag')}</p>
       <div class="auswahl stark"><span>${tx('einstellungen.alle_tage')}</span><span class="schritt" data-s="alle"><button type="button" data-d="-1" aria-label="${tx('start.weniger')}">−</button><b aria-live="polite">${gleich() ? E.pensum[0] : tx('einstellungen.verschieden')}</b><button type="button" data-d="1" aria-label="${tx('start.mehr')}">+</button></span></div>
       <button type="button" class="knopf leise klein" id="tage-einzeln" aria-expanded="${gleich() ? 'false' : 'true'}" style="margin-top:10px">${gleich() ? tx('einstellungen.tage_einzeln') : tx('einstellungen.tage_einzeln_aus')}</button>
@@ -3201,6 +3346,8 @@ function einstellungen() {
       <div class="wahl" id="vorueben" style="margin-top:10px"><button data-w="1" class="${E.vorueben ? 'an' : ''}">${tx('einstellungen.anbieten')}</button><button data-w="0" class="${E.vorueben ? '' : 'an'}">${tx('einstellungen.aus')}</button></div></div>
     <div class="abschnitt"><h3>${tx('einstellungen.hilfe_beim_aufdecken')}</h3><p class="unter">${tx('einstellungen.erstes_wort_zeigt_den_anfang_der_aya')}</p>
       <div class="wahl" id="hilfe" style="margin-top:10px"><button data-w="1" class="${E.hilfe ? 'an' : ''}">${tx('einstellungen.erlaubt')}</button><button data-w="0" class="${E.hilfe ? '' : 'an'}">${tx('einstellungen.aus')}</button></div></div>
+    <div class="abschnitt"><h3>${tx('einstellungen.verszeichen_titel')}</h3><p class="unter">${tx('einstellungen.verszeichen_text')}</p>
+      <div class="wahl" id="verszeichen" style="margin-top:10px"><button data-w="0" class="${E.vzZu ? '' : 'an'}">${tx('einstellungen.verszeichen_zeigen')}</button><button data-w="1" class="${E.vzZu ? 'an' : ''}">${tx('einstellungen.verszeichen_verdecken')}</button></div></div>
     <div class="abschnitt"><h3>${tx('einstellungen.sofortkorrektur')}</h3><p class="unter">${tx('einstellungen.hattest_du_in_einem_abschnitt_fehler')}</p>
       <div class="wahl" id="sofort" style="margin-top:10px"><button data-w="1" class="${E.sofort !== false ? 'an' : ''}">${tx('einstellungen.an')}</button><button data-w="0" class="${E.sofort !== false ? '' : 'an'}">${tx('einstellungen.aus')}</button></div></div>
     <div class="abschnitt"><h3>${tx('einstellungen.abhoeren_durch_eine_zweite_person')}</h3><p class="unter">${tx('einstellungen.zu_beginn_eines_abschnitts_steht_klein')}</p>
@@ -3260,8 +3407,11 @@ function einstellungen() {
   wahl('zufall', w => { E.zufall = w; toast(tx('einstellungen.gilt_ab_dem_naechsten_tagesplan')); });
   wahl('vorueben', w => { E.vorueben = w === '1'; });
   wahl('ausgabe', w => { if (w === E.ausgabe) return; if (E.modus === 'seite') Z.schnappschuss('vor dem Gliederungswechsel'); E.ausgabe = w; Z.speichern(); location.reload(); });
-  wahl('modus', w => { if (w === (E.modus || 'fort')) return; Z.schnappschuss('vor dem Gliederungswechsel'); E.modus = w; Z.speichern(); toast(tx('einstellungen.abschnitte_werden_umgestellt')); setTimeout(() => location.reload(), 600); });
+  // Die drei Modi und die Teile im Untermenü sind eine Wahl: markiert ist immer nur der gewählte Knopf in beiden Reihen
+  const modusWechsel = w => { app.querySelectorAll('#modus button, #modus-teil button').forEach(b => b.classList.toggle('an', b.dataset.w === w)); if (w === (E.modus || 'fort')) return; Z.schnappschuss('vor dem Gliederungswechsel'); E.modus = w; Z.speichern(); toast(tx('einstellungen.abschnitte_werden_umgestellt')); setTimeout(() => location.reload(), 600); };
+  wahl('modus', modusWechsel); wahl('modus-teil', modusWechsel);
   wahl('hilfe', w => { E.hilfe = w === '1'; });
+  wahl('verszeichen', w => { E.vzZu = w === '1'; themaAnwenden(); });
   wahl('hasanat', w => { E.hasanat = w === '1'; });
   app.querySelector('#forschung').onclick = async ev => {
     const w = ev.target.dataset.w; if (w == null) return;
@@ -3387,12 +3537,11 @@ function einstellungen() {
     // Ohne Schnappschuss (Speicher voll, Stand beschädigt) wird nur nach einer zweiten, ausdrücklichen Bestätigung gelöscht
     let gesichert = false; try { gesichert = Z.schnappschuss('vor dem Löschen'); } catch (e) { fehlerMerken(e, 'reset'); }
     if (!gesichert && !await dialog({ titel: tx('einstellungen.ohne_schnappschuss_titel'), html: `<p>${tx('einstellungen.ohne_schnappschuss_text')}</p>`, ja: tx('allg.loeschen'), gefahr: true })) return;
-    // Das Gerät wird vom Konto gelöst (der Stand dort bleibt), das Lernprotokoll endet, die geplante Mitteilung der Store-App entfällt
-    try { Ab.beimProfilLoeschen(); } catch (e) { fehlerMerken(e, 'reset-konto'); }
-    try { Forschung.zuruecksetzen()?.catch?.(() => {}); } catch (e) { fehlerMerken(e, 'reset-forschung'); }
-    if (mitteilungMoeglich) mitteilungSchalten(false).catch(() => {});
-    Z.loeschen(); geraetAufraeumen();
-    location.hash = '#start';
+    // Angemeldet: abmelden (Alis Wunsch A6). Was noch im Ausgang liegt, geht vorher ans Konto, der Stand dort bleibt.
+    // Ohne Abmeldung holte der nächste Abgleich das Profil sofort wieder vom Konto zurück. Bei der Einrichtung meldet man sich neu an.
+    if (Ab.status().angemeldet) { try { await Ab.abmelden(); } catch (e) { fehlerMerken(e, 'reset-konto'); } }
+    profilEntfernen();
+    location.hash = '#sprachwahl';
   };
 }
 
@@ -3423,7 +3572,7 @@ async function lehrer() {
       <p class="unter">${tx('lehrer.rang', { n: Z.rangJetzt() >= 0 ? Z.RAENGE[Z.rangJetzt()].n : tx('rangkarte.noch_kein_rang') })} · ${tx('lehrer.stand', { a: new Date(x.exportiert).toLocaleDateString(gebiet('datum')) })} · ${tx('lehrer.markierte_fehlerstellen', { n: Object.keys(x.profil.fstellen || {}).length })}${x.echt ? '' : ` · <b style="color:var(--schlechtT)">${tx('lehrer.datei_wurde_veraendert')}</b>`}</p>
       <div class="zahlen"><div class="zahl"><b>${zahl(+x.profil.kette?.n || 0)}</b><span>${tx('allg.kette')}</span></div><div class="zahl"><b>${prozent(q)}</b><span>${tx('allg.ayat_sicher')}</span></div><div class="zahl"><b>${prozent(Math.floor(kf.anteil * 100))}</b><span>${tx('lehrer.hatma', { a: (+x.profil.zyklus?.khatma || 0) + 1 })}</span></div></div>
       <div class="licht-seiten" role="img" aria-label="${tx('lehrer.lichtkarte_der_30_agza_von_30_mit_uebung', { n: juz.filter(o => o != null).length })}" style="grid-template-columns:repeat(30,1fr);gap:2px">${juz.map(o => `<button tabindex="-1" aria-hidden="true" class="${o == null ? 'aus' : ''}" style="aspect-ratio:1/2;${o ? 'opacity:' + o : ''}"></button>`).join('')}</div>
-      <p class="unter" style="margin-top:10px">${kopie.einst.modus === 'anf' ? `${tx('lehrer.uebt_im_anfaenger_modus')} ` : kopie.einst.modus === 'seite' ? `${tx('lehrer.uebt_in_ganzen_seiten')} ` : ''}${schwach.length ? `${tx('lehrer.schwach')} ${schwach.map(({ id }) => `${abschnittName(D.A[id])} (${esc(D.A[id].titel)})`).join(' · ')}` : tx('lehrer.noch_keine_wiederholungen')}</p></div>`;
+      <p class="unter" style="margin-top:10px">${kopie.einst.modus === 'anf' ? `${tx('lehrer.uebt_im_anfaenger_modus')} ` : kopie.einst.modus === 'seite' ? `${tx('lehrer.uebt_in_ganzen_seiten')} ` : istTeil(kopie.einst.modus) ? `${tx('lehrer.uebt_in_teilen', { art: teilName(kopie.einst.modus) })} ` : ''}${schwach.length ? `${tx('lehrer.schwach')} ${schwach.map(({ id }) => `${abschnittName(D.A[id])} (${esc(D.A[id].titel)})`).join(' · ')}` : tx('lehrer.noch_keine_wiederholungen')}</p></div>`;
   }); }).join('');
   if (!ansichtGilt(lauf)) return;
   app.innerHTML = `<button class="zurueck" data-ziel="#profil">${zurueckPfeil}${tx('allg.profil')}</button>
@@ -3462,6 +3611,7 @@ async function starten() {
   if (Z.ladeMeldung()?.art === 'speicher') speicherFehlerZeigen();
   try {
     await ladeDaten(Z.P?.einst.ausgabe || 'v2', Z.P?.einst.modus || 'fort');
+    if (Z.verszeichenStellenUmstellen()) Z.speichern();   // als Fehlerstelle markierte Verszeichen älterer Stände gehören zum letzten Wort
     if (await Z.gliederungAbgleichen()) toast(tx('app.abschnitte_umgestellt_dein_fortschritt'));
     Z.plaeneBereinigen();
     if (Z.P?.einst.bereichJuz) { const j = new Set(Z.P.einst.bereichJuz); Z.P.einst.bereich = D.A.filter(e => j.has(e.juz)).map(e => e.id); delete Z.P.einst.bereichJuz; Z.speichern(); }
@@ -3502,6 +3652,10 @@ async function starten() {
     const los = () => { if (erledigt) return; erledigt = true; vv?.removeEventListener('resize', los); tippt(); };
     if (vv && istTouch()) { vv.addEventListener('resize', los); setTimeout(los, 350); } else setTimeout(los, 0);
   });
+  // Band hinter der Statusleiste nur zeigen, wenn gescrollt ist
+  const bandPruefen = () => document.documentElement.classList.toggle('gescrollt', scrollY > 4);
+  addEventListener('scroll', bandPruefen, { passive: true });
+  bandPruefen();
   navFest(nav);   // die untere Leiste prüft ihre Lage selbst und rückt sich zurecht (js/navfest.js)
   Z.abschlussHakenSetzen(Forschung.eintragen); Forschung.starten();   // freiwilliges Lernprotokoll: nur nach Zustimmung
   if (!NATIV && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

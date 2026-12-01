@@ -28,6 +28,10 @@ const gueltig = e => !!e && typeof e === 'object' && typeof e.i === 'string' && 
 class StandFehler extends Error {}
 class ZwischenzeitFehler extends Error {}
 export class AnmeldungAltFehler extends Error {}
+// Der Server lehnt Zeilen ab, weil es das Konto (auth.users) nicht mehr gibt: Fremdschlüssel profile_user_id_fkey oder eintraege_user_id_fkey,
+// PostgREST-Code 23503, HTTP 409. Das passiert, wenn das Konto auf einem anderen Gerät gelöscht wurde: der Zugangsschlüssel dieses Geräts
+// bleibt bis zu seinem Ablauf gültig, das Konto dahinter ist aber weg. Die Sitzung wird dann auf dem Gerät beendet, das Profil bleibt.
+const kontoFehlt = e => e instanceof K.ServerFehler && e.code === '23503' && /user_id_fkey/.test(e.message);
 
 let sync;   // { uid, sockel: {n,z,g}, cursor, ausgang: [Einträge], offen, neuAufbau, listeFehlt, kopieFehlt, wartetGen, letzter }
 let wartetLos = false;   // ein Stand des Kontos wartet auf den Einbau, das Gerät ist aber noch nicht verbunden
@@ -324,6 +328,7 @@ async function durchlauf({ wahl, neuAufbauen = true, darfAufbauen, still = false
     return r;
   } catch (e) {
     if (e instanceof K.AbgemeldetFehler) return { art: 'abgemeldet' };
+    if (kontoFehlt(e)) { try { await K.abmelden(); } catch (x) {} lokalLoeschen(); return { art: 'konto_fehlt' }; }
     if (e instanceof K.NetzFehler) return { art: 'offline' };
     if (e instanceof StandFehler) return { art: 'fehler', text: 'stand-ungueltig', grund: 'stand' };
     return { art: 'fehler', text: String(e?.message || e) };

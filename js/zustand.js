@@ -1,5 +1,5 @@
 // Itqān · Profil, Tagesplan (Wird), Karteisystem, Punkte, Kette
-import { D, gliederungVon } from './daten.js';
+import { D, gliederungVon, istVerszeichen } from './daten.js';
 import { tx, gebiet } from './sprache.js';
 import * as LM from './lernmodell.js';
 
@@ -109,9 +109,12 @@ export function ergaenzen(p) {
   p.einst.lernProTag ??= 1;
   p.lern ??= {}; p.statistik ??= { arten: artenAusStellen(p.fstellen) };
   if (!p.verlauf) { p.verlauf = {}; for (const [d, t] of Object.entries(p.tage || {})) if (t?.punkte) p.verlauf[d] = t.punkte; }
+  // Abgeschlossene Abschnitte je Tag (Diagramm im Profil, Statistik). Rückwirkend aus den Tagen, die das Profil noch hat.
+  if (!istObj(p.abschnitteTag)) { p.abschnitteTag = {}; for (const [d, t] of Object.entries(p.tage || {})) if (t?.fertig?.length) p.abschnitteTag[d] = t.fertig.length; }
   p.einst.seitenGroesse ??= 100; p.einst.textGroesse ??= 100;   // Lesbarkeit: Seite 100, 125, 150 %; Schrift 100, 112, 125 %
   // Protokoll: Sockel (Generation, Zeit, Gerät) und Liste der Einträge seit dem Sockel
   p.sockel ??= { n: 1, z: Date.parse(p.erstellt) || 0, g: '' }; p.log ??= [];
+  verszeichenStellenUmstellen(p);
   return p;
 }
 // Einmalige Umstellung älterer Stände auf das eine Lernmodell (Schema 2). Rechnet nur mit dem Stand selbst, nie mit der Uhr:
@@ -317,10 +320,14 @@ function eintrag(y, daten, extra) {
 }
 // Wendet einen Eintrag auf P an. Rechnet nur mit den Daten des Eintrags, nie mit der Uhr.
 // Punkte je Tag bleiben in P.verlauf stehen, auch wenn der Tag selbst später verdichtet wird (Statistik über Monate und Jahre)
+// Ebenso die Zahl der abgeschlossenen Abschnitte je Tag in P.abschnitteTag: jeder Abschnitt einmal am Tag (ein zweiter Durchgang zählt nicht).
+// Gezählt wird beim Abschluss, nicht aus t.fertig: ein Moduswechsel rechnet t.fertig um, die Zahl des Tages bleibt.
 function anwenden(e, extra) {
+  const vorher = e.y === 'ab' && e.d ? P?.tage?.[e.d]?.fertig?.length || 0 : null;
   const r = anwendenRoh(e, extra);
   const t = e.d && P?.tage?.[e.d];
   if (t && t.punkte) (P.verlauf ??= {})[e.d] = t.punkte;
+  if (t && vorher != null && t.fertig?.length > vorher) { const a = (P.abschnitteTag ??= {}); a[e.d] = (a[e.d] || 0) + t.fertig.length - vorher; }
   return r;
 }
 function anwendenRoh(e, extra) {
@@ -329,7 +336,7 @@ function anwendenRoh(e, extra) {
     case 'pa': return pensumAnwenden(e);
     case 'ab': return abschlussAnwenden(e);
     case 'fm': return merkenAnwenden(e);
-    case 'fl': delete P.fstellen[e.s]; return;
+    case 'fl': delete P.fstellen[e.s]; delete P.fstellen[stelleOhneVerszeichen(e.s)]; return;
     case 'fg': return geuebtAnwenden(e);
     case 'mu': return unterscheidenAnwenden(e);
     case 'ku': return kurzAnwenden(e);
@@ -452,11 +459,20 @@ export function gliederungUmstellen(alt, ziel = D.gliederung, sichern = true) {
   const erl = new Set(P.zyklus.erledigt);
   P.zyklus.erledigt = neu.map((n, nid) => nid).filter(nid => M[nid].length && M[nid].every(o => erl.has(o)));
   if (P.einst.bereich) { const b = new Set(P.einst.bereich); P.einst.bereich = neu.map((n, nid) => nid).filter(nid => M[nid].some(o => b.has(o))); }
+  // Tagespläne: jeder alte Platz wird genau ein neuer, damit Pensum und Stand (etwa 3/3) bei jedem Wechsel gleich bleiben.
+  // Zuerst die erste noch freie Einheit, die den alten Abschnitt überdeckt; ist keine frei (zusammengelegt), die nächste danach.
   for (const t of Object.values(P.tage)) {
-    const plan = [...new Set(t.plan.flatMap(o => R[o] || []))], fertig = new Set(t.fertig), art = {};
-    for (const nid of plan) { const o = M[nid].find(x => t.plan.includes(x)); art[nid] = t.art[o] || 'zyklus'; }
-    t.fertig = plan.filter(nid => M[nid].every(o => !t.plan.includes(o) || fertig.has(o)));
-    t.plan = plan; t.art = art; t.gl = ziel; delete t.ma;
+    const zu = new Map(), belegt = new Set();
+    for (const o of t.plan) {
+      let nid = (R[o] || []).find(x => !belegt.has(x));
+      if (nid == null && belegt.size) { nid = Math.max(...belegt) + 1; while (belegt.has(nid)) nid++; if (nid >= neu.length) nid = null; }
+      if (nid == null) continue;
+      belegt.add(nid); zu.set(o, nid);
+    }
+    const art = {};
+    for (const [o, nid] of zu) art[nid] = t.art?.[o] || 'zyklus';
+    t.fertig = (t.fertig || []).map(o => zu.get(o)).filter(x => x != null);
+    t.plan = [...zu.values()]; t.art = art; t.gl = ziel; delete t.ma;
   }
   // Lektionen ziehen mit: bei mehreren alten Abschnitten gilt der schwächste Stand
   const altL = P.lern || {}; P.lern = {};
@@ -777,10 +793,29 @@ export function fehlerstellenMerken(schluessel, art, mit) {
   if (!schluessel.length) { speichern(); return; }
   eintrag('fm', { d: heute(), w: [...schluessel], ja: 1, ...(art ? { a: art } : {}), ...(mit != null ? { m: mit } : {}) });   // ja: die Art zählt je Āya (ältere Einträge zählen je Eintrag einmal)
 }
+// Verszeichen sind keine Wörter (S11, 2026-12-01). Bis 2.11 ließ sich das Verszeichen als Fehlerstelle markieren:
+// solche Stellen gehören zum letzten Wort der Āya. Die Indizes der echten Wörter ändern sich nicht, nichts verrutscht.
+// Ohne geladene Seitendaten (D.W) bleibt alles, wie es ist; app.js stellt nach dem Laden der Daten um.
+function stelleOhneVerszeichen(s) { const [v, i] = String(s).split('.'); return +i > 0 && istVerszeichen(+v, +i) ? `${v}.${+i - 1}` : s; }
+export function verszeichenStellenUmstellen(p = P) {
+  if (!p?.fstellen || !D.W?.size) return false;
+  let neu = false;
+  for (const s of Object.keys(p.fstellen)) {
+    const z = stelleOhneVerszeichen(s); if (z === s) continue;
+    const a = p.fstellen[s], b = p.fstellen[z]; delete p.fstellen[s]; neu = true;
+    if (!b) { p.fstellen[z] = a; continue; }
+    b.n = (b.n || 0) + (a.n || 0); b.t ??= {};
+    for (const [x, n] of Object.entries(a.t || {})) b.t[x] = (b.t[x] || 0) + n;
+    if (a.m) for (const [x, n] of Object.entries(a.m)) (b.m ??= {})[x] = (b.m[x] || 0) + n;
+    if (a.d && (!b.d || a.d > b.d)) b.d = a.d;
+    if (a.gut != null || b.gut != null) b.gut = Math.min(a.gut || 0, b.gut || 0);
+  }
+  return neu;
+}
 function merkenAnwenden(e) {
   P.statistik ??= { arten: {} };
   if (e.a) (P.statistik.arten ??= {})[e.a] = (P.statistik.arten[e.a] || 0) + (e.ja ? new Set(e.w.map(s => String(s).split('.')[0])).size : 1);
-  for (const s of e.w) {
+  for (const s of new Set(e.w.map(stelleOhneVerszeichen))) {
     const f = P.fstellen[s] || { n: 0, t: {}, d: null };
     f.n++; f.d = e.d; if (e.a) f.t[e.a] = (f.t[e.a] || 0) + 1;
     if (e.m != null) (f.m ??= {})[e.m] = (f.m[e.m] || 0) + 1;
@@ -791,7 +826,7 @@ function merkenAnwenden(e) {
     (P.statistik.vw ??= {})[key] = (P.statistik.vw[key] || 0) + 1;
   }
 }
-export function fehlerstelleLoeschen(s) { if (P.fstellen[s]) eintrag('fl', { s }); else speichern(); }
+export function fehlerstelleLoeschen(s) { if (!P.fstellen[s]) s = stelleOhneVerszeichen(s); if (P.fstellen[s]) eintrag('fl', { s }); else speichern(); }
 // Stand der Fehlerstellen merken und wiederherstellen (für „Vorige Āya neu bewerten“).
 // m: Zähler dieses Geräts beim Merken. Die Rücknahme nennt alle danach gemerkten Fehlerstellen dieses Geräts,
 // beim Nachbau werden sie übersprungen.
@@ -1194,20 +1229,24 @@ export function seitenStufe(p) {
   if (!ks.length) return 0;
   return ks.reduce((s, k) => s + k.st + 0.6, 0) / ids.length;
 }
-// Reihe für das Punkte-Diagramm im Profil: 'tage' (30), 'wochen' (12, Montag bis Sonntag) oder 'monate' (12 bis 36, je nach Alter des Profils)
+// Reihe für das Punkte-Diagramm im Profil: 'tage' (30), 'wochen' (12, Montag bis Sonntag) oder 'monate' (12 bis 36, je nach Alter des Profils).
+// a: abgeschlossene Abschnitte im Zeitraum (Summe), null wenn für keinen Tag darin eine Zahl vorliegt
 export function punkteReihe(art) {
   const alle = {}; for (const [d, t] of Object.entries(P.tage || {})) if (t?.punkte) alle[d] = t.punkte;
   Object.assign(alle, P.verlauf || {});
-  const h = heute(), tag = d => alle[d] || 0, r = [];
+  const ab = {}; for (const [d, t] of Object.entries(P.tage || {})) if (t?.fertig?.length) ab[d] = t.fertig.length;
+  Object.assign(ab, P.abschnitteTag || {});
+  const h = heute(), tag = d => alle[d] || 0, r = [], plus = (a, n) => n == null ? a : (a || 0) + n;
   if (art === 'wochen') {
     const w0 = plusTage(h, -wochentag(h));
-    for (let i = 11; i >= 0; i--) { const s = plusTage(w0, -7 * i); let p = 0; for (let k = 0; k < 7; k++) p += tag(plusTage(s, k)); r.push({ d: s, p }); }
+    for (let i = 11; i >= 0; i--) { const s = plusTage(w0, -7 * i); let p = 0, a = null; for (let k = 0; k < 7; k++) { const d = plusTage(s, k); p += tag(d); a = plus(a, ab[d]); } r.push({ d: s, p, a }); }
   } else if (art === 'monate') {
     const summe = {}; for (const [d, p] of Object.entries(alle)) summe[d.slice(0, 7)] = (summe[d.slice(0, 7)] || 0) + p;
+    const abM = {}; for (const [d, n] of Object.entries(ab)) abM[d.slice(0, 7)] = plus(abM[d.slice(0, 7)], n);
     const jetzt = h.slice(0, 7), [jy, jm] = jetzt.split('-').map(Number), erste = Object.keys(summe).sort()[0] || jetzt, [ey, em] = erste.split('-').map(Number);
     const n = Math.max(12, Math.min(36, (jy - ey) * 12 + (jm - em) + 1));
-    for (let i = n - 1; i >= 0; i--) { const dt = new Date(jy, jm - 1 - i, 1), m = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; r.push({ d: m, p: summe[m] || 0 }); }
-  } else for (let i = 29; i >= 0; i--) { const d = plusTage(h, -i); r.push({ d, p: tag(d) }); }
+    for (let i = n - 1; i >= 0; i--) { const dt = new Date(jy, jm - 1 - i, 1), m = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`; r.push({ d: m, p: summe[m] || 0, a: abM[m] ?? null }); }
+  } else for (let i = 29; i >= 0; i--) { const d = plusTage(h, -i); r.push({ d, p: tag(d), a: ab[d] ?? null }); }
   return r;
 }
 export function letzteTage(n = 30) {
@@ -1404,7 +1443,7 @@ export async function importDatei(text) {
 // Unbekannte Felder sind erlaubt, solange sie nur aus solchen harmlosen Werten bestehen (spätere Versionen dürfen Felder ergänzen).
 // Einzige Ausnahme ist der Name: er darf jedes sichtbare Zeichen enthalten und muss in der Oberfläche immer durch esc laufen.
 const DATUM_M = /^\d{4}-\d{2}-\d{2}$/, NUMMER_M = /^\d{1,5}$/, PAAR_M = /^\d{1,5}-\d{1,5}$/;
-const GLIEDERUNGEN = ['fort-1', 'fort-2', 'anf-1', 'seite-v1', 'seite-v2'], VERBOTEN = ['__proto__', 'constructor', 'prototype'];   // Schlüssel, die nie als Feld gelten
+const GLIEDERUNGEN = ['fort-1', 'fort-2', 'anf-1', 'seite-v1', 'seite-v2', 'rub-1', 'hizb-1', 'juz-1'], VERBOTEN = ['__proto__', 'constructor', 'prototype'];   // Schlüssel, die nie als Feld gelten
 const zahlGut = (x, min = 0, max = 1e13) => typeof x === 'number' && isFinite(x) && x >= min && x <= max;
 const ganzGut = (x, min = 0, max = 1e6) => Number.isInteger(x) && x >= min && x <= max;
 const textGut = (x, max = 200) => typeof x === 'string' && x.length <= max && !/[<>"'&`\u0000-\u001f\u007f]/.test(x) && !VERBOTEN.includes(x);
@@ -1426,7 +1465,7 @@ function einstWertGut(k, w) {
     case 'pensum': return listeGut(w, x => ganzGut(x, 0, 200), 7) && w.length === 7;
     case 'bereich': return w === null || listeGut(w, x => ganzGut(x, 0, 99999));
     case 'auswahl': return listeGut(w, x => Array.isArray(x) && x.length === 2 && ganzGut(x[0], 0, 9999) && ganzGut(x[1], x[0], 9999));
-    case 'modus': return ['anf', 'fort', 'seite'].includes(w);
+    case 'modus': return ['anf', 'fort', 'seite', 'rub', 'hizb', 'juz'].includes(w);
     case 'reihenfolge': return ['vorwaerts', 'rueckwaerts', 'zufall'].includes(w);
     case 'tagesbeginn': return (typeof w === 'number' || typeof w === 'string') && zahlGut(+w, 0, 23);
     default: return harmlos(w);
@@ -1498,6 +1537,7 @@ function profilFehler(p) {
   if (!leerOder(p.pausen, x => listeGut(x, y => istObj(y) && datumGut(y.von) && datumGut(y.bis) && harmlos(y), 100))) return 'pausen';
   if (!leerOder(p.lern, x => objGut(x, ([id, L]) => NUMMER_M.test(id) && istObj(L) && datumGut(L.b) && ganzGut(L.ph, 0, 2) && listeGut(L.ft, datumGut, 100) && leerOder(L.zul, datumGut) && leerOder(L.e, datumGut) && harmlos(L), 10000))) return 'lern';
   if (!leerOder(p.verlauf, x => objGut(x, ([d, n]) => datumGut(d) && zahlGut(n), 50000))) return 'verlauf';
+  if (!leerOder(p.abschnitteTag, x => objGut(x, ([d, n]) => datumGut(d) && ganzGut(n), 50000))) return 'abschnitteTag';
   if (!leerOder(p.mutash, x => objGut(x, ([k, m]) => PAAR_M.test(k) && istObj(m) && zahlGut(m.n) && zahlGut(m.ok) && leerOder(m.d, datumGut) && harmlos(m), 100000))) return 'mutash';
   if (!leerOder(p.statistik, x => istObj(x) && leerOder(x.arten, a => objGut(a, ([k, n]) => textGut(k, 30) && zahlGut(n), 50)) && leerOder(x.vw, a => objGut(a, ([k, n]) => PAAR_M.test(k) && zahlGut(n), 100000)) && harmlos(x))) return 'statistik';
   if (!leerOder(p.sockel, x => istObj(x) && zahlGut(x.n) && zahlGut(x.z) && textGut(x.g, 40) && harmlos(x))) return 'sockel';
@@ -1507,7 +1547,7 @@ function profilFehler(p) {
   if (!leerOder(p.rangGesehen, x => ganzGut(x, 0, 100))) return 'rangGesehen';   // höchster Rang, dessen Freischaltung gezeigt wurde (js/rangfeier.js); darf fehlen
   if (!leerOder(p.modell, x => typeof x === 'string' && /^m\d{1,3}$/.test(x))) return 'modell';
   if (!leerOder(p.pensumVor, x => listeGut(x, y => istObj(y) && datumGut(y.bis) && einstWertGut('pensum', y.p), 20))) return 'pensumVor';
-  const eigens = ['format', 'version', 'schema', 'name', 'erstellt', 'gliederung', 'einst', 'karten', 'tage', 'zyklus', 'kette', 'summe', 'meilen', 'meilenD', 'fstellen', 'pausen', 'lern', 'verlauf', 'mutash', 'statistik', 'sockel', 'log', 'rangBeste', 'rangGesehen', 'umgestellt', 'pensumVor', 'modell'];
+  const eigens = ['format', 'version', 'schema', 'name', 'erstellt', 'gliederung', 'einst', 'karten', 'tage', 'zyklus', 'kette', 'summe', 'meilen', 'meilenD', 'fstellen', 'pausen', 'lern', 'verlauf', 'abschnitteTag', 'mutash', 'statistik', 'sockel', 'log', 'rangBeste', 'rangGesehen', 'umgestellt', 'pensumVor', 'modell'];
   for (const [k, w] of Object.entries(p)) if (!eigens.includes(k) && !(textGut(k, 40) && harmlos(w))) return k;
   return null;
 }

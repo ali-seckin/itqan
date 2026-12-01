@@ -35,6 +35,23 @@ export function doppelEntscheid({ breite, hoehe, schirmKurz }, vorher = null) {
   return (schirmKurz >= 600 && b >= 700) || (b > hoehe && b >= 600);
 }
 
+// Vollbild (S09): Ist die Seite vergrößert, schiebt ein Finger nur das Bild. Wischen schließt dann nicht und blättert nicht.
+// Vergrößert heißt: eigener Zoom (Maßstab über 1) oder Zoom des Browsers bzw. der WebView (visualViewport.scale, etwa Pinch des Systems).
+// Die Sperre gilt für die ganze Geste: Wer gezoomt oder mit zwei Fingern beginnt (oder unterwegs zoomt), wischt erst nach dem Loslassen
+// aller Finger wieder. Eine neue Geste beginnt, wenn genau ein Finger auf dem Schirm liegt (finger = e.touches.length beim touchstart).
+export const BROWSER_ZOOM_AB = 1.01;
+export const istGezoomt = (eigen = 1, browser = 1) => eigen > 1 || (+browser || 1) > BROWSER_ZOOM_AB;
+export const wischSperre = (gesperrt, { finger = 1, eigen = 1, browser = 1, neu = false } = {}) =>
+  (neu ? false : !!gesperrt) || finger > 1 || istGezoomt(eigen, browser);
+
+// Üben (S10): Über dem Abschnitt steht die Seite mit der Āya davor, damit man beim Hochscrollen sieht, wo man ist.
+// seitenDavor: die Seiten der Āya davor, die nicht schon zum Abschnitt gehören (beginnt er mitten auf der Seite, kommt nichts dazu).
+// startEinheit: Index der ersten gezeigten Einheit (Seite oder Doppelseite), die zum Abschnitt gehört. Ist er größer als 0,
+// steht etwas darüber, und die Ansicht beginnt trotzdem am Abschnitt.
+export const seitenDavor = (vorSeiten = [], abschnittSeiten = []) =>
+  [...new Set(vorSeiten)].filter(p => p >= 1 && p <= SEITEN && !abschnittSeiten.includes(p)).sort((a, b) => a - b);
+export const startEinheit = (gezeigt = [], abschnittSeiten = []) => gezeigt.findIndex(g => g.some(p => abschnittSeiten.includes(p)));
+
 // Zustandsautomat: ruhe -> wartet (Nachbarblatt noch nicht bereit) -> laeuft (Bewegung) -> ruhe. Umkehren: laeuft -> zurueck -> ruhe.
 // Er kennt nur Einheiten und Richtungen; das DOM führt seine Aktionen aus.
 export function neuerAutomat(seite, dop) {

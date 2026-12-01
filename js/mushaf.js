@@ -1,6 +1,6 @@
 // Itqān · Darstellung der Muṣḥaf-Seiten (Druck 1405, KFGQPC-Seitenschriften)
 import { D, sureArabisch, arZahl, schriftSeiten } from './daten.js';
-import { zifferClip } from './ziffern.js';
+import { zifferClip, grundlinie } from './ziffern.js';
 import { textLaden } from './suche.js';
 import { tx } from './sprache.js';
 
@@ -26,6 +26,15 @@ const fehlt = fp => !da.has(fp) && !!U;
 export function textSetzen(u) { U = u; }   // für Tests
 let anfaenge = null;   // erste Āya jedes Abschnitts
 const KOPF = 'سُورَةُ', BASMALA = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+// Der schwarze Zahlen-Ausschnitt der Versmarke ist ab der Grundlinie vermessen. Windows und Apple legen sie je Seitenschrift verschieden
+// in den Zeichenkasten, deshalb fragt jedes Gerät selbst nach (CSS-Variable --gl<Seite>, wirkt auch auf schon gezeichnete Seiten).
+function grundlinieMerken(p) {
+  try {
+    const c = document.createElement('canvas').getContext('2d'); c.font = `1000px qp${p}`;
+    const m = c.measureText('0'), g = grundlinie(m.fontBoundingBoxAscent, m.fontBoundingBoxDescent);
+    if (g) document.documentElement.style.setProperty('--gl' + p, g);
+  } catch (e) { /* dann gilt der Ersatzwert aus ziffern.js */ }
+}
 export function schrift(p) {
   if (!geladen.has(p)) {
     // erst die Datei holen (über den Service Worker auch offline), dann als Schrift anmelden
@@ -34,7 +43,7 @@ export function schrift(p) {
     const holen = () => { const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
       return fetch(url, { signal: c.signal }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).finally(() => clearTimeout(t)); };
     geladen.set(p, holen().catch(holen)
-      .then(b => new FontFace('qp' + p, b).load()).then(x => { document.fonts.add(x); da.add(p); gesicht.set(p, x); schriftenBegrenzen(); return true; })
+      .then(b => new FontFace('qp' + p, b).load()).then(x => { document.fonts.add(x); da.add(p); gesicht.set(p, x); grundlinieMerken(p); schriftenBegrenzen(); return true; })
       .catch(() => { geladen.delete(p); return textHolen().then(() => false); }));
   } else if (gesicht.has(p)) { const f = gesicht.get(p); gesicht.delete(p); gesicht.set(p, f); }   // gerade gebraucht: ans Ende der Reihe
   return geladen.get(p);
@@ -178,10 +187,10 @@ export function seiteHTML(p, opt = {}) {
       if (ton) { const t = ton(vi); if (t != null) k += ' ton' + t; }
       if (fst?.has(vi + '.' + i)) k += ' fs';
       if (grenzen && i === 0 && anfaenge.has(vi) && vi > 0) k += ' ab';
-      if (ers) return `<span class="${k}" data-v="${vi}" data-i="${i}" data-fp="${fp}"${ah}>${ersatz(vi, i, ty)}</span>`;
-      // das letzte Zeichen einer Āya ist ihre Rosette mit der Nummer; data-g erlaubt die schwarze Zahl über der farbigen Rosette
+      // das letzte Zeichen einer Āya ist ihre Rosette mit der Nummer (Verszeichen, kein Wort); data-g erlaubt die schwarze Zahl über der farbigen Rosette
       const ende = !D.W.has(vi + '.' + (i + 1));   // Rosette der Āya: Ring golden, nur die Zahl schwarz (Ausschnitt je Nummer aus ziffern.js)
-      const sty = [fp !== p ? `font-family:qp${fp}` : '', ende ? `--zc:${zifferClip(vi)}` : ''].filter(Boolean).join(';');
+      if (ers) return `<span class="${k}${ende ? ' ende' : ''}" data-v="${vi}" data-i="${i}" data-fp="${fp}"${ah}>${ersatz(vi, i, ty)}</span>`;
+      const sty = [fp !== p ? `font-family:qp${fp}` : '', ende ? `--zc:${zifferClip(vi, D.ausgabe, fp)}` : ''].filter(Boolean).join(';');
       return `<span class="${k}${ende ? ' ende' : ''}" data-v="${vi}" data-i="${i}"${fp !== p ? ` data-fp="${fp}"` : ''}${ende ? ` data-g="${c}"` : ''}${ah}${sty ? ` style="${sty}"` : ''}>${glyphen(c, ty)}</span>`;
     }).join('');
     return `<div class="mz${p < 3 ? ' mitte' : ''}${zers ? ' ers' : ''}" style="font-family:qp${p}">${w}</div>`;

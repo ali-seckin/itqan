@@ -19,11 +19,18 @@ export function zuBereichen(s) {
 export const istAlles = s => s.every(x => x === 1);
 export const istLeer = s => !s.some(x => x === 1);
 // Abschnitte der geladenen Gliederung; null = alles (ganzer Qurʾān, damit auch Ḫatma)
-export function zuAbschnitten(s) {
+export function zuAbschnitten(s, A = D.A) {
   if (istAlles(s)) return null;
   const pre = new Uint32Array(s.length + 1), bu = new Uint32Array(s.length + 1);
   for (let i = 0; i < s.length; i++) { pre[i + 1] = pre[i] + (s[i] ? D.V[i][2] || 1 : 0); bu[i + 1] = bu[i] + (D.V[i][2] || 1); }
-  return D.A.filter(e => (pre[e.v[1] + 1] - pre[e.v[0]]) * 2 >= bu[e.v[1] + 1] - bu[e.v[0]]).map(e => e.id);
+  return A.filter(e => (pre[e.v[1] + 1] - pre[e.v[0]]) * 2 >= bu[e.v[1] + 1] - bu[e.v[0]]).map(e => e.id);
+}
+// Zahl der Lerneinheiten einer Auswahl im gewählten Modus (Startseite: geladen ist dort die Gliederung Fortgeschritten).
+// anfA: die Anfänger-Gliederung; fehlt sie noch, zählt die geladene.
+export function einheitenZahl(s, modus, anfA = null) {
+  if (modus === 'seite') return seitenZahl(s);
+  const A = modus === 'anf' && anfA ? anfA : D.A;
+  return (zuAbschnitten(s, A) || A).length;
 }
 // Seiten, die zu mindestens der Hälfte gewählt sind (für die Anzeige der Poolgröße)
 export function seitenZahl(s) {

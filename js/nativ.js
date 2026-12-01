@@ -6,6 +6,8 @@ export const NATIV = !!C?.isNativePlatform?.();
 const PL = NATIV ? (C.Plugins || {}) : {};
 const LN = PL.LocalNotifications, SB = PL.StatusBar;
 export const mitteilungMoeglich = !!LN;
+// Statusleiste (Uhr, Akku) im Muṣḥaf-Vollbild ausblenden. Kein System-Vollbild, also auch keine Meldung von iOS. Im Browser ohne Wirkung.
+export function statusleiste(sichtbar) { if (!SB) return; try { (sichtbar ? SB.show({ animation: 'FADE' }) : SB.hide({ animation: 'FADE' }))?.catch?.(() => {}); } catch (e) {} }
 
 // Spiegel des Profils im Dateispeicher der Store-App: Die Web-Ansicht kann ihren localStorage bei Platznot leeren (iOS), eine Datei im
 // App-Ordner bleibt. Gespiegelt wird nur das Profil (keine Anmeldedaten). Im Browser ohne Wirkung.

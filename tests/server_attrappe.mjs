@@ -9,6 +9,8 @@
 //   rpc = true         die Funktionen aus nachtrag_2026-11-21.sql sind vorhanden (sockel_setzen, eintraege_aufraeumen), sonst 404
 //   verborgen          Menge von seq, die beim Lesen (noch) nicht sichtbar sind (Zeile vergeben, aber noch nicht bestätigt)
 //   uhrVersatz         ms, um die die Serveruhr hinter der Geräteuhr liegt (Kopfzeile Date)
+//   kontoWeg(email)    das Konto wird gelöscht wie auf einem anderen Gerät: wie beim echten Server bleiben ausgegebene
+//                      Zugangsschlüssel bis zum Ablauf gültig; neue Zeilen scheitern dann am Fremdschlüssel (409, 23503)
 import { SERVER } from '../js/server.js';
 
 export function attrappe() {
@@ -28,6 +30,9 @@ export function attrappe() {
   };
   a.ablaufen = () => zugang.clear();           // alle Zugangsschlüssel ungültig, Erneuerung bleibt
   a.sitzungen = () => erneuerung.size;         // wie viele Sitzungen der Server noch kennt
+  const gibt = id => [...benutzer.values()].some(b => b.id === id);
+  const fkey = tab => antwort(409, { code: '23503', details: 'Key is not present in table "users".', message: `insert or update on table "${tab}" violates foreign key constraint "${tab}_user_id_fkey"` });
+  a.kontoWeg = email => { const id = benutzer.get(email)?.id; benutzer.delete(email); profile.delete(id); eintraege = eintraege.filter(e => e.user_id !== id); for (const [r, x] of erneuerung) if (x.id === id) erneuerung.delete(r); };
   a.anrufe = teil => a.anfragen.filter(x => x.includes(teil)).length;
   a.stoeren = (teil, { status = 500, json = { message: 'gestört' }, mal = 1, verloren = false } = {}) => { stoerungen.push({ teil, status, json, mal, verloren }); };
   a.fetch = async (url, opt = {}) => {
@@ -78,6 +83,7 @@ export function attrappe() {
       const z = profile.get(uid);
       const passt = z ? (body.p_erwartet_n === z.sockel_n && body.p_erwartet_z === z.sockel_z && body.p_erwartet_g === z.sockel_g && body.p_n >= z.sockel_n) : body.p_erwartet_n == null;
       if (!passt) return antwort(200, 'konflikt');
+      if (!gibt(uid)) return fkey('profile');
       profile.set(uid, JSON.parse(JSON.stringify({ user_id: uid, sockel_n: body.p_n, sockel_z: body.p_z, sockel_g: body.p_g, stand: body.p_stand, aktualisiert: new Date().toISOString() })));
       return antwort(200, 'ok');
     }
@@ -89,7 +95,7 @@ export function attrappe() {
     const spalten = (zeile, sel) => { const l = (sel || '*').split(','); return l.includes('*') ? zeile : Object.fromEntries(l.map(k => [k, zeile[k]])); };
     if (pfad === '/rest/v1/profile') {
       if (m === 'GET') { const z = profile.get(uid); return antwort(200, z ? [spalten(z, q.get('select'))] : []); }
-      if (m === 'POST') { if (body.user_id !== uid) return antwort(403, { message: 'row-level security' }); profile.set(uid, JSON.parse(JSON.stringify(body))); return antwort(201); }
+      if (m === 'POST') { if (body.user_id !== uid) return antwort(403, { message: 'row-level security' }); if (!gibt(uid)) return fkey('profile'); profile.set(uid, JSON.parse(JSON.stringify(body))); return antwort(201); }
     }
     if (pfad === '/rest/v1/eintraege') {
       if (m === 'GET') {
@@ -103,6 +109,7 @@ export function attrappe() {
       if (m === 'POST') {
         const liste = Array.isArray(body) ? body : [body];
         if (liste.some(e => e.user_id !== uid)) return antwort(403, { message: 'row-level security' });
+        if (!gibt(uid)) return fkey('eintraege');
         for (const e of liste) if (!eintraege.some(x => x.user_id === uid && x.sockel_n === e.sockel_n && x.i === e.i)) eintraege.push({ seq: ++seq, ...JSON.parse(JSON.stringify(e)) });
         if (a.verlorene > 0) { a.verlorene--; throw new TypeError('Antwort verloren'); }   // gespeichert, aber das Gerät erfährt es nicht
         return antwort(201);

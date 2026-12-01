@@ -4,11 +4,21 @@ export const D = { L: null, V: null, A: null, S: null, W: null, ausgabe: 'v2', m
 // Gliederungen: Fortgeschritten (bis etwa eine Seite) und Anfänger (höchstens eine halbe Seite); Name = Fassung für die Umstellung
 export const GLIEDERUNG = { fort: { datei: 'daten/abschnitte.json', name: 'fort-2' }, anf: { datei: 'daten/abschnitte_anf.json', name: 'anf-1' } };
 // Dritter Modus 'seite': jede Lerneinheit ist eine Muṣḥaf-Seite. Die Umbrüche der zwei Drucke weichen teils ab, darum je Druck eine Fassung.
-export const gliederungVon = (modus, ausgabe = 'v2') => modus === 'seite' ? { datei: `daten/abschnitte_seite_${ausgabe === 'v1' ? 'v1' : 'v2'}.json`, name: `seite-${ausgabe === 'v1' ? 'v1' : 'v2'}` } : GLIEDERUNG[modus];
+// Feineinstellung „Rubʿ/Ḥizb/Ǧuzʾ“: jede Lerneinheit ist ein ganzer Teil des Muṣḥaf (240, 60 oder 30). Die Grenzen hängen an Āyāt und gelten für
+// beide Drucke (werkzeuge/teile.py). Wie bei „Ganze Seiten“ gibt es keine eigenen Titel und keine farbigen Abschnitte.
+export const TEILE = ['rub', 'hizb', 'juz'];
+export const istTeil = modus => TEILE.includes(modus);
+// Modi, in denen die Einheit selbst die Einteilung ist (Seite oder Teil): ohne Titel-Aufgabe, ohne Tönung und Grenzlinien im Muṣḥaf
+export const ohneTon = modus => modus === 'seite' || istTeil(modus);
+export const gliederungVon = (modus, ausgabe = 'v2') => modus === 'seite' ? { datei: `daten/abschnitte_seite_${ausgabe === 'v1' ? 'v1' : 'v2'}.json`, name: `seite-${ausgabe === 'v1' ? 'v1' : 'v2'}` }
+  : istTeil(modus) ? { datei: `daten/abschnitte_${modus}.json`, name: `${modus}-1` } : GLIEDERUNG[modus];
 // Im Seiten-Modus heißt jede Einheit nach ihrer Seitenzahl, und die Sprachschicht nimmt die Fassung 'ganzseite' der Meldungen
 export function modusAnwenden(A, modus) {
   fassungSetzen(modus === 'seite' ? 'ganzseite' : null);
   for (const e of A) if (e.seite) e.titel = tx('daten.seite_n', { n: e.seite });
+    else if (e.teil === 'rub') e.titel = tx('daten.rub_n', { n: e.tnr, h: Math.ceil(e.tnr / 4) });
+    else if (e.teil === 'hizb') e.titel = tx('daten.hizb_n', { n: e.tnr, j: Math.ceil(e.tnr / 2) });
+    else if (e.teil === 'juz') e.titel = tx('daten.juz_n', { n: e.tnr });
 }
 
 // Titel der Abschnitte in der gewählten Sprache: daten/titel/de.json listet jeden deutschen Titel einmal,
@@ -23,7 +33,7 @@ async function titelUebersetzen(A) {
   if (!liste || !ueber) return;
   const t = new Map(liste.map((d, i) => [d, ueber[i]]));
   for (const e of A) {
-    if (e.seite || !e.titel) continue;
+    if (e.seite || e.teil || !e.titel) continue;
     const m = e.titel.match(TEIL), grund = m ? e.titel.slice(0, m.index) : e.titel, ue = t.get(grund);
     if (ue) e.titel = m ? tx('daten.titel_teil', { titel: alsHtml(ue), a: m[1], b: m[2] }) : ue;
   }
@@ -79,6 +89,9 @@ export function ayaWoerter(vi) {
   for (let p = Math.max(1, p0 - 1); p <= Math.min(604, p0 + 1); p++) for (const z of D.L[p - 1]) if (z?.w) for (const e of z.w) if (e[1] === vi) aus.push([...e, p]);
   return aus;
 }
+// Das letzte Stück jeder Āya ist ihr Verszeichen (Rosette mit der Nummer). Es ist kein Wort: Hilfe, Fehlerstellen und Wortzählung lassen es aus.
+// Die Wortindizes der echten Wörter bleiben dabei, wie sie sind (0 bis Wortzahl - 1), das Verszeichen hat den Index Wortzahl.
+export const istVerszeichen = (vi, i) => !!D.W?.has(vi + '.' + i) && !D.W.has(vi + '.' + (+i + 1));
 
 // Beginn der Aǧzāʾ im Madanī-Muṣḥaf (Seite)
 const JUZ = [1, 22, 42, 62, 82, 102, 121, 142, 162, 182, 201, 222, 242, 262, 282, 302, 322, 342, 362, 382, 402, 422, 442, 462, 482, 502, 522, 542, 562, 582];
@@ -101,7 +114,7 @@ export const vers = vi => ({ s: D.V[vi][0], a: D.V[vi][1], b: D.V[vi][2], p: D.V
 export function abschnittName(e) {
   if (e.nr) return `${sureName(e.von[0])} ${e.nr}`;
   if (e.von[0] === e.bis[0]) return sureName(e.von[0]);
-  return e.seite ? tx('daten.suren_bis', { a: alsHtml(sureName(e.von[0])), b: alsHtml(sureName(e.bis[0])) }) : tx('daten.sammelkarte');
+  return e.seite || e.teil ? tx('daten.suren_bis', { a: alsHtml(sureName(e.von[0])), b: alsHtml(sureName(e.bis[0])) }) : tx('daten.sammelkarte');
 }
 export function bereichText(e) {
   return e.von[0] === e.bis[0] ? tx('daten.bis', { a: e.von[0], b: e.von[1], c: e.bis[1] }) : tx('daten.bis_2', { a: e.von[0], b: e.von[1], c: e.bis[0], d: e.bis[1] });
