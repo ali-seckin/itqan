@@ -63,7 +63,7 @@ test('Einblendung: lange Abschnitte zeigen den Stapel, sonst bleiben alle Doppel
 
 test('Übungskopf: Seitenleiste und Balken nur bei langen Abschnitten, nie bei Kurzübungen und Fehlerstellen', () => {
   assert.match(uebenCode, /const lang = istLang\(e\) && !ABF && art !== 'stelle';/);
-  assert.match(uebenCode, /\$\{lang \? `\$\{tx\('ueben\.s_von_bis'/);
+  assert.match(uebenCode, /\$\{lang \? ` · \$\{tx\('ueben\.s_von_bis'/);
   assert.match(uebenCode, /class="s-leiste" id="s-leiste"/);
   assert.match(uebenCode, /<span class="s-chip" data-p="\$\{p\}">\$\{p\}\$\{lageKnopf\(p\)\}<\/span>/);   // die L/R-Knöpfe bleiben (Tippen zeigt die Lage)
   assert.match(uebenCode, /join\('<i class="s-trenn"><\/i>'\)/);   // kurze Abschnitte: wie bisher
@@ -99,4 +99,44 @@ test('Texte: gleiche Schlüssel in allen sieben Sprachen, ohne Gedankenstriche',
       if (k === 's_von_bis' || k === 'stapel_seiten') assert.ok(m[1].includes('{b}'), `${l}: ${k}`);
     }
   }
+});
+
+// iPhone-Test 2.13: Die Seitenleiste rollt nur waagerecht, der Kopf mit Zurück-Pfeil bleibt beim Üben oben stehen
+test('Seitenleiste: nur waagerecht rollbar, senkrechtes Wischen bleibt bei der Seite', () => {
+  const r = css.match(/\.s-leiste\{[^}]*\}/)[0];
+  assert.match(r, /overflow-x:auto/);
+  assert.match(r, /overflow-y:hidden/);
+  assert.match(r, /overscroll-behavior-y:auto/);
+  assert.match(r, /touch-action:pan-x pan-y/);   // nicht pan-x allein: sonst rollte die Seite beim senkrechten Wischen auf der Leiste nicht
+  assert.match(css, /\.s-leiste \.seitenlage\.klein::after\{inset:-4px -6px\}/);   // Trefferfläche ragt nicht über die Leiste
+});
+
+test('Fester Übungskopf: Infozeile rollt weg, Zeile mit Zurück-Pfeil und Seiten ist sticky', () => {
+  const kopf = uebenCode.slice(uebenCode.indexOf('app.innerHTML = `<div class="ueb-zeile">'), uebenCode.indexOf('<div class="hinweisbox lageinfo'));
+  assert.ok(kopf.length > 0, 'Infozeile steht vor dem Kopf');
+  const zeile = kopf.slice(0, kopf.indexOf('<div class="ueb-kopf"'));
+  assert.match(zeile, /bereichText\(e\)/);
+  assert.match(zeile, /ab-nr/);   // Abschnittsnummer bleibt hervorgehoben
+  assert.doesNotMatch(zeile, /zurueck|seitenlage/);
+  const fest = kopf.slice(kopf.indexOf('<div class="ueb-kopf"'));
+  assert.match(fest, /id="zurueck"/);
+  assert.match(fest, /class="s-leiste"/);
+  assert.match(fest, /lageKnopf\(p\)/);
+  const r = css.match(/\n\.ueb-kopf\{position:sticky[^}]*\}/)[0];
+  assert.match(r, /top:env\(safe-area-inset-top,0px\)/);
+  assert.match(r, /z-index:20/);   // über dem Statusband (19), unter Steuerung (25), Vollbild (80) und Dialogen
+  assert.match(r, /background:var\(--bg\)/);
+  assert.match(css, /html:has\(body\[data-ansicht=ueben\]\)\{scroll-padding-top:calc\(env\(safe-area-inset-top,0px\) \+ var\(--uebkopf,44px\) \+ 14px\)\}/);
+});
+
+test('Fester Übungskopf: Höhe für Scroll-Ziele, Nachführen des Textes unter dem Kopf, auch Am Stück', () => {
+  assert.match(app, /function kopfFest\(kopf, beiWechsel\)/);
+  assert.match(app, /setProperty\('--uebkopf', kopf\.offsetHeight \+ 'px'\)/);
+  assert.match(app, /removeProperty\('--uebkopf'\)/);
+  assert.match(uebenCode, /kopfFest\(app\.querySelector\('#ueb-kopf'\), einmalBeiWechsel\)/);
+  assert.match(uebenCode, /r\.top < kopfUnten\(\) \+ 16/);
+  assert.doesNotMatch(uebenCode, /r\.top < 70/);
+  assert.match(amstueck, /h\.kopfFest\(app\.querySelector\('\.as-kopf'\)/);
+  assert.match(amstueck, /r\.top < h\.kopfUnten\(\) \+ 16/);
+  assert.match(app, /const asHelfer = \(\) => \(\{[^}]*kopfFest, kopfUnten/);
 });

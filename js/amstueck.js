@@ -234,6 +234,7 @@ export async function lauf(h, idText, modus) {
     <div class="reihe" id="knoepfe"></div><div class="zeile2"><span class="unter" id="hinweis"></span></div></div></div>`;
   const seitenEl = app.querySelector('#seiten'), K = app.querySelector('#knoepfe'), H = app.querySelector('#hinweis'), ansage = app.querySelector('#ansage');
   const spans = vi => [...seitenEl.querySelectorAll(`.w[data-v="${vi}"]`)];
+  h.kopfFest(app.querySelector('.as-kopf'), f => addEventListener('hashchange', f, { once: true }));   // fester Kopf wie beim Üben
   let zu = new Set(), startI = 0;   // startI: erste gezeigte Einheit des Abschnitts (darüber steht die vorige Seite)
   h.wachHalten(true);
 
@@ -261,7 +262,7 @@ export async function lauf(h, idText, modus) {
   }
   function sichtbar(el) {
     if (!el) return; h.seiteHolen(seitenEl, el); const r = el.getBoundingClientRect();
-    if (r.top < 70 || r.bottom > innerHeight - 230) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: h.ruhig() ? 'auto' : 'smooth' }); return; }
+    if (r.top < h.kopfUnten() + 16 || r.bottom > innerHeight - 230) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: h.ruhig() ? 'auto' : 'smooth' }); return; }
     if (seitenEl.scrollWidth > seitenEl.clientWidth + 1) {   // vergrößerte Seite: das Wort liegt seitlich außerhalb
       const sr = seitenEl.getBoundingClientRect(), dx = r.left < sr.left + 8 ? r.left - sr.left - 24 : r.right > sr.right - 8 ? r.right - sr.right + 24 : 0;
       if (dx) seitenEl.scrollBy({ left: dx, behavior: h.ruhig() ? 'auto' : 'smooth' });

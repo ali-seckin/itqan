@@ -1,6 +1,6 @@
 import { tx } from './sprache.js';
 // Itqān · Versionsnummer und „Was ist neu“. Bei jeder Veröffentlichung: VERSION erhöhen und oben einen Eintrag ergänzen.
-export const VERSION = '2.13';
+export const VERSION = '2.14';
 // Nennt der Text einer frisch geholten js/version.js eine andere Version als die, die diese Seite gerade ausführt? Davon hängt der Hinweis
 // „Neue Version bereit“ ab. Alles andere (Fehlerseite, leere Antwort) gilt als „nichts Neues“.
 export function andereVersion(text) { const m = /export const VERSION = '([^']+)'/.exec(String(text ?? '')); return !!m && m[1] !== VERSION; }
@@ -14,6 +14,10 @@ export const RUECKMELDUNG_AN = 'support@itqan.at';
 export const UEBERGANG = { sicherungErinnern: true, installieren: true };
 
 export const NEUIGKEITEN = [
+  { v: '2.14', datum: '2026-12-02', titel: tx('version.neu214_titel'), punkte: [
+    tx('version.neu214_1'),
+    tx('version.neu214_2')
+  ] },
   { v: '2.13', datum: '2026-12-02', titel: tx('version.neu213_titel'), punkte: [
     tx('version.neu213_1'),
     tx('version.neu213_2'),

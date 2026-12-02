@@ -1112,6 +1112,18 @@ function doppelseiteSkizze(e) {
   return `<div class="skizze">${paare.join('')}</div>`;
 }
 
+// Fester Übungskopf: seine Höhe steht in --uebkopf, damit Scroll-Ziele (scroll-padding-top) und das Nachführen des Textes unter ihm bleiben
+function kopfFest(kopf, beiWechsel) {
+  if (!kopf) return;
+  const setzen = () => { if (kopf.isConnected) document.documentElement.style.setProperty('--uebkopf', kopf.offsetHeight + 'px'); };
+  setzen();
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(setzen) : null;
+  ro?.observe(kopf);
+  beiWechsel(() => { ro?.disconnect(); document.documentElement.style.removeProperty('--uebkopf'); });
+}
+// Unterkante des festen Kopfes im Fenster (0 ohne Kopf): darunter beginnt der sichtbare Text
+const kopfUnten = () => Math.max(0, document.querySelector('.ueb-kopf')?.getBoundingClientRect().bottom || 0);
+
 // Fortschritt langer Abschnitte als schmaler Balken: gleiche Bewertungen fließen zu einem Lauf zusammen, die aktuelle Āya leuchtet als Marke
 const balkenHTML = (n, pos, stand) => fortLaeufe(n, pos, stand).map(([k, m]) => `<i${k ? ` class="${k}"` : ''} style="flex-grow:${m}"></i>`).join('');
 
@@ -1125,7 +1137,7 @@ let asModul = null;
 const asLaden = () => asModul ??= import('./amstueck.js').catch(e => { asModul = null; throw e; });
 async function amstueckWahl() { const nr = zeigeNr, AS = await asLaden(); if (ansichtGilt(nr)) AS.wahl(asHelfer()); }
 // Was die Ansicht „Am Stück üben“ von hier braucht
-const asHelfer = () => ({ app, zurueckPfeil, balkenHTML, zeigeNr: () => zeigeNr, ansichtGilt, navSetzen, toast, ruhig, wachHalten, dialog, doppelseitig, doppelseiten, paarHTML, seiteHolen, punktePop, hochzaehlen, qandil, ornBand, rangBand, rangFeier,
+const asHelfer = () => ({ app, zurueckPfeil, balkenHTML, kopfFest, kopfUnten, zeigeNr: () => zeigeNr, ansichtGilt, navSetzen, toast, ruhig, wachHalten, dialog, doppelseitig, doppelseiten, paarHTML, seiteHolen, punktePop, hochzaehlen, qandil, ornBand, rangBand, rangFeier,
   stellenWahl, abschnittOptionen, buchstabe, uebersetzungSprache, uebersetzungZeigen, blaseSchliessen, zeige, aufraeumen: f => { uebenAufraeumen = f; }, ereignisseSetzen: l => { letzteEreignisse = l; } });
 // Symbole der runden Knöpfe der Übungsleiste (Aufnahme, Stopp, Wiedergabe, Pause): gezeichnet statt als Schriftzeichen, damit sie in jeder Schrift gleich groß sind und die Leiste sich beim Wechsel nicht verschiebt
 const IKONEN = { auf: '<circle cx="12" cy="12" r="6.5"/>', stopp: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>', play: '<path d="M8.5 5.5v13l10.5-6.5z"/>', pause: '<rect x="6.8" y="5.5" width="3.7" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.7" height="13" rx="1"/>' };
@@ -1257,8 +1269,10 @@ async function ueben(idText, quelle, fokusText) {
   const ayaSeite = new Map(); if (lang) for (const p of e.seiten) for (const z of D.L[p - 1]) if (z?.w) for (const w of z.w) if (!ayaSeite.has(w[1])) ayaSeite.set(w[1], p);
   const lageKnopf = p => `<button class="seitenlage klein" data-lage="${p}" aria-label="${tx('ueben.seite_seite', { p, a: alsHtml(p % 2 ? tx('allg.rechte') : tx('allg.linke')) })}">${p % 2 ? tx('ueben.r') : tx('ueben.l')}</button>`;
   const zusatz = art === 'bonus' ? ` · ${tx('allg.bonus')}` : art === 'fehler' ? ` · ${tx('allg.wiederholung_nach_fehler')}` : art === 'festigen' ? ` · ${tx('allg.festigen')}` : '';
-  app.innerHTML = `<div class="ueb-kopf"><button class="zurueck" id="zurueck" aria-label="${tx('allg.zurueck')}">${zurueckPfeil}</button>
-      <div class="info">${ABF ? `<b>${abfrageTitel()}</b>${['uebergang', 'mitte'].includes(ABF.art) ? ` · ${e.von[0]}:${e.von[1]}` : ''}` : art === 'stelle' ? `<b>${tx('ueben.fehlerstelle')}</b> · ${e.von[0]}:${e.von[1]}` : `${bereichText(e)}${e.nr ? ` · <span class="ab-nr" role="img" aria-label="${tx('allg.abschnitt')} ${e.nr}">${e.nr}</span>` : ''} · ${tx('ueben.ayat', { ayat: e.ayat })} · ${tx('allg.zeilen', { zeilen: e.zeilen })}`} · ${lang ? `${tx('ueben.s_von_bis', { a: e.seiten[0], b: e.seiten[e.seiten.length - 1] })}<div class="s-leiste" id="s-leiste" role="group" aria-label="${tx('ueben.seiten_leiste')}">${e.seiten.map(p => `<span class="s-chip" data-p="${p}">${p}${lageKnopf(p)}</span>`).join('')}</div>` : `${tx('ueben.s')} ${e.seiten.map(p => `${p}${lageKnopf(p)}`).join('<i class="s-trenn"></i>')}`}</div></div>
+  // Kopf (2.13, iPhone-Test): Die Infozeile rollt mit weg, die Zeile mit Zurück-Pfeil und Seiten bleibt beim Üben oben stehen (sticky, wie eine iOS-Navigationsleiste)
+  app.innerHTML = `<div class="ueb-zeile">${ABF ? `<b>${abfrageTitel()}</b>${['uebergang', 'mitte'].includes(ABF.art) ? ` · ${e.von[0]}:${e.von[1]}` : ''}` : art === 'stelle' ? `<b>${tx('ueben.fehlerstelle')}</b> · ${e.von[0]}:${e.von[1]}` : `${bereichText(e)}${e.nr ? ` · <span class="ab-nr" role="img" aria-label="${tx('allg.abschnitt')} ${e.nr}">${e.nr}</span>` : ''} · ${tx('ueben.ayat', { ayat: e.ayat })} · ${tx('allg.zeilen', { zeilen: e.zeilen })}`}${lang ? ` · ${tx('ueben.s_von_bis', { a: e.seiten[0], b: e.seiten[e.seiten.length - 1] })}` : ''}</div>
+    <div class="ueb-kopf" id="ueb-kopf"><button class="zurueck" id="zurueck" aria-label="${tx('allg.zurueck')}">${zurueckPfeil}</button>
+      <div class="info">${lang ? `<div class="s-leiste" id="s-leiste" role="group" aria-label="${tx('ueben.seiten_leiste')}">${e.seiten.map(p => `<span class="s-chip" data-p="${p}">${p}${lageKnopf(p)}</span>`).join('')}</div>` : `${tx('ueben.s')} ${e.seiten.map(p => `${p}${lageKnopf(p)}`).join('<i class="s-trenn"></i>')}`}</div></div>
     <div class="hinweisbox lageinfo verdeckt" id="lageinfo" style="margin:0 4px 10px"></div>
     <div class="seiten roller" id="seiten"></div><div class="nur-leser" id="ansage" aria-live="polite" lang="ar" dir="rtl"></div><div class="ab-platz"></div>
     <div class="steuerung"><div class="innen"><div class="fort-zeile${lang ? ' lang' : ''}"><div class="punkte${lang ? ' balken' : ''}" id="punkte"></div><span class="zaehler" id="zaehler"></span></div><div class="arten verdeckt" id="arten"></div><div class="reihe" id="knoepfe"></div>
@@ -1315,6 +1329,7 @@ async function ueben(idText, quelle, fokusText) {
   const spans = vi => [...seitenEl.querySelectorAll(`.w[data-v="${vi}"]`)];
   // Seitenleiste langer Abschnitte: die Seite der aktuellen Āya ist hervorgehoben und rollt sanft in die Mitte der Leiste (nur waagerecht, die Ansicht bleibt stehen)
   const sLeiste = app.querySelector('#s-leiste');
+  kopfFest(app.querySelector('#ueb-kopf'), einmalBeiWechsel);
   function leisteFolgen(vi) {
     const p = ayaSeite.get(vi); if (!sLeiste?.isConnected || !p) return;
     const alt = sLeiste.querySelector('.s-chip.jetzt'), neu = sLeiste.querySelector(`.s-chip[data-p="${p}"]`);
@@ -1334,7 +1349,7 @@ async function ueben(idText, quelle, fokusText) {
   }
   function sichtbar(el) {
     if (!el) return; seiteHolen(seitenEl, el); const r = el.getBoundingClientRect();
-    if (r.top < 70 || r.bottom > innerHeight - 210) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: ruhig() ? 'auto' : 'smooth' }); return; }
+    if (r.top < kopfUnten() + 16 || r.bottom > innerHeight - 210) { el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: ruhig() ? 'auto' : 'smooth' }); return; }
     // vergrößerte Seite (125 oder 150 %): liegt das Wort seitlich außerhalb, schiebt sich die Seite dorthin
     if (seitenEl.scrollWidth > seitenEl.clientWidth + 1) {
       const sr = seitenEl.getBoundingClientRect(), dx = r.left < sr.left + 8 ? r.left - sr.left - 24 : r.right > sr.right - 8 ? r.right - sr.right + 24 : 0;

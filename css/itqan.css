@@ -1606,7 +1606,7 @@ button.abz-knopf:focus-visible{outline:3px solid var(--akzent);outline-offset:3p
 
 /* Übungskopf langer Abschnitte: eine schmale Seitenleiste in einer Zeile, waagerecht rollbar, die Seite der aktuellen Āya hervorgehoben */
 .ueb-kopf .info:has(.s-leiste){flex:1 1 auto;min-width:0}
-.s-leiste{display:flex;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:5px 0 0;padding:4px 10px;
+.s-leiste{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;overscroll-behavior-y:auto;touch-action:pan-x pan-y;scrollbar-width:none;margin:0;padding:4px 10px;
   -webkit-mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
 .s-leiste::-webkit-scrollbar{display:none}
 .s-chip{flex:none;display:inline-flex;align-items:center;padding:2px 3px;padding-inline-start:8px;border-radius:999px;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums;transition:background .25s,color .25s}
@@ -1624,3 +1624,13 @@ button.abz-knopf:focus-visible{outline:3px solid var(--akzent);outline-offset:3p
 .fort-zeile.korrektur .punkte.balken{background:transparent;box-shadow:inset 0 0 0 1.5px var(--schlecht)}
 .fort-zeile.korrektur .punkte.balken i:not(.jetzt){box-shadow:none}
 .fort-zeile.korrektur .punkte.balken i.jetzt{background:var(--akzent)}
+
+/* Fester Übungskopf (2.13, iPhone-Test): Zurück-Pfeil und Seiten bleiben beim Scrollen oben stehen, wie eine iOS-Navigationsleiste.
+   Die Infozeile darüber rollt weg, damit der feste Teil flach bleibt. Er sitzt unter der Uhr (Band body::before deckt die Statusleiste),
+   liegt unter Vollbild, Dialogen und Führung, und Scroll-Ziele halten Abstand zu ihm (--uebkopf, gesetzt in kopfFest). */
+.ueb-zeile{font-size:var(--s-klein);color:var(--leise);padding:0 6px;padding-inline-start:36px;margin-bottom:2px}
+.ueb-kopf{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);margin-inline:-5px;padding-inline:11px;padding-block:2px}
+.ueb-kopf::after{content:'';position:absolute;left:0;right:0;top:100%;height:10px;background:linear-gradient(var(--bg),transparent);pointer-events:none}
+html:has(body[data-ansicht=ueben]){scroll-padding-top:calc(env(safe-area-inset-top,0px) + var(--uebkopf,44px) + 14px)}
+body.doppelt[data-ansicht=ueben] .ueb-zeile{max-width:900px;margin-left:auto;margin-right:auto}
+.s-leiste .seitenlage.klein::after{inset:-4px -6px}   /* Trefferfläche bleibt groß, ragt aber nicht über die Leiste hinaus (sonst wäre sie auch senkrecht rollbar) */
