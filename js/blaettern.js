@@ -52,6 +52,28 @@ export const seitenDavor = (vorSeiten = [], abschnittSeiten = []) =>
   [...new Set(vorSeiten)].filter(p => p >= 1 && p <= SEITEN && !abschnittSeiten.includes(p)).sort((a, b) => a - b);
 export const startEinheit = (gezeigt = [], abschnittSeiten = []) => gezeigt.findIndex(g => g.some(p => abschnittSeiten.includes(p)));
 
+// Lange Abschnitte (Ḥizb, Ǧuzʾ; Ali, 2.13): Die Einblendung zeigt nur die erste und die letzte Seite mit Markierung, dazwischen einen
+// Kartenstapel der vollen Seiten. Beim Üben stehen oben eine schmale Seitenleiste und ein Fortschrittsbalken statt aller Seiten und Punkte.
+export const LANGE_TEILE = ['hizb', 'juz'];
+export const istLang = e => !!e && LANGE_TEILE.includes(e.teil);
+// erste Seite, letzte Seite (null bei nur einer Seite) und die Seiten dazwischen als [von, bis] (null, wenn keine dazwischen liegen)
+export function stapelSeiten(seiten = []) {
+  const s = [...new Set(seiten)].filter(p => p >= 1 && p <= SEITEN).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const mitte = s.slice(1, -1);
+  return { erste: s[0], letzte: s.length > 1 ? s[s.length - 1] : null, mitte: mitte.length ? [mitte[0], mitte[mitte.length - 1]] : null, anzahl: mitte.length };
+}
+// Fortschrittsbalken: aufeinanderfolgende Āyāt mit gleichem Stand werden ein Lauf [klasse, anzahl]. Die aktuelle Āya ist immer ein eigener
+// Lauf 'jetzt', solange sie noch nicht bewertet ist (wie bei den Punkten). stand(i) liefert '' (offen) oder die Klasse der Bewertung.
+export function fortLaeufe(n, pos, stand = () => '') {
+  const l = [];
+  for (let i = 0; i < n; i++) {
+    const k = stand(i) || (i === pos ? 'jetzt' : ''), z = l[l.length - 1];
+    if (z && z[0] === k && k !== 'jetzt') z[1]++; else l.push([k, 1]);
+  }
+  return l;
+}
+
 // Zustandsautomat: ruhe -> wartet (Nachbarblatt noch nicht bereit) -> laeuft (Bewegung) -> ruhe. Umkehren: laeuft -> zurueck -> ruhe.
 // Er kennt nur Einheiten und Richtungen; das DOM führt seine Aktionen aus.
 export function neuerAutomat(seite, dop) {

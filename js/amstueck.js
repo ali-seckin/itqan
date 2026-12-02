@@ -13,7 +13,7 @@ import { D, bereichText, abschnittName, esc, zahl, ayaWoerter } from './daten.js
 import * as Z from './zustand.js';
 import { seiteHTML, schriftenLaden, schrift, zeilenEinpassen, seitenText } from './mushaf.js';
 import { textLaden } from './suche.js';
-import { seitenDavor, startEinheit } from './blaettern.js';
+import { seitenDavor, startEinheit, istLang } from './blaettern.js';
 import { tx } from './sprache.js';
 
 const QUELLE = 'frei';
@@ -280,7 +280,9 @@ export async function lauf(h, idText, modus) {
   // Anzeige: Punkte des Abschnitts, ruhiger Zähler der ganzen Sitzung, Knöpfe
   function zeichne() {
     const e = sitz.e, n = e.ayat, st = sitz.stand;
-    app.querySelector('#punkte').innerHTML = sitz.erg.map(x => `<i class="${x}"></i>`).join('') + (sitz.pos < n ? '<i class="jetzt"></i>' : '') + '<i></i>'.repeat(Math.max(0, n - sitz.pos - 1));
+    const P = app.querySelector('#punkte'), lang = istLang(e);   // Ḥizb und Ǧuzʾ: schmaler Balken statt eines Punkts je Āya (wie beim Üben)
+    P.classList.toggle('balken', lang); P.parentElement.classList.toggle('lang', lang);
+    P.innerHTML = lang ? h.balkenHTML(n, sitz.pos, i => sitz.erg[i] || '') : sitz.erg.map(x => `<i class="${x}"></i>`).join('') + (sitz.pos < n ? '<i class="jetzt"></i>' : '') + '<i></i>'.repeat(Math.max(0, n - sitz.pos - 1));
     app.querySelector('#zaehler').textContent = tx('ueben.aya_von', { a: Math.min(sitz.pos + 1, n), n });
     app.querySelector('#as-stand').innerHTML = `<span class="as-z auf">${tx('amstueck.zaehl_aufgedeckt', { n: zahl(st.aufgedeckt) })}</span><span class="as-z ok">${tx('amstueck.zaehl_richtig', { n: zahl(st.richtig) })}</span>${st.zoegern ? `<span class="as-z zg">${tx('amstueck.zaehl_zoegern', { n: zahl(st.zoegern) })}</span>` : ''}<span class="as-z fe">${tx('amstueck.zaehl_fehler', { n: zahl(st.fehler) })}</span>`;
     seitenEl.querySelectorAll('.naechste').forEach(x => x.classList.remove('naechste'));

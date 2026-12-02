@@ -8,7 +8,7 @@ import * as Fehler from './fehler.js';
 import { abzeichen } from './abzeichen.js';
 import { navFest } from './navfest.js';
 import { SPENDE, spendeMoeglich, freitagFaellig, tagKey, SPENDE_MERKER, ruheRoute } from './unterstuetzen.js';
-import { Stapel, paarVon, einheitVon, doppelEntscheid, istGezoomt, wischSperre, seitenDavor, startEinheit } from './blaettern.js';
+import { Stapel, paarVon, einheitVon, doppelEntscheid, istGezoomt, wischSperre, seitenDavor, startEinheit, istLang, stapelSeiten, fortLaeufe } from './blaettern.js';
 import { seiteHTML, schriftenLaden, schrift, wortHTML, schriftAbgleichen, zeilenEinpassen, grenzenZeichnen, seitenText, wortText, textFuerLeser } from './mushaf.js';
 import { ornamentSVG, groesse, KLASSEN_TEXT, ornamentInfo } from './ornamente.js';
 import { VERSION, NEUIGKEITEN, RUECKMELDUNG_AN, UEBERGANG, andereVersion } from './version.js';
@@ -1099,10 +1099,21 @@ function doppelseiteSkizze(e) {
       if (z.basmala) return '<i class="bas"></i>';
       return `<i class="${z.w.some(w => w[1] >= e.v[0] && w[1] <= e.v[1]) ? 'an' : ''}"></i>`;
     }).join('')}<span>${x}</span></div>`;
+  // Ḥizb und Ǧuzʾ (Ali, 2.13): nur erste und letzte Seite mit Markierung, dazwischen ein Kartenstapel der vollen Seiten. Die erste Seite liegt wie im Muṣḥaf rechts.
+  if (istLang(e)) {
+    const st = stapelSeiten(e.seiten);
+    if (!st) return '';
+    const name = st.mitte && (st.anzahl === 1 ? tx('ueben.stapel_eine', { a: st.mitte[0] }) : tx('ueben.stapel_seiten', { a: st.mitte[0], b: st.mitte[1] }));
+    const stapel = st.mitte ? `<div class="sk-stapel" data-karten="${Math.min(3, st.anzahl)}" role="img" aria-label="${esc(name)}"><div class="sk-seite sk-voll" aria-hidden="true">${'<i class="an"></i>'.repeat(15)}<span>${esc(name)}</span></div></div>` : '';
+    return `<div class="skizze sk-lang">${seite(st.erste)}${stapel}${st.letzte ? seite(st.letzte) : ''}</div>`;
+  }
   // je Doppelseite ein Paar, rechts die ungerade Seite
   const paare = []; for (let x = von; x <= bis; x += 2) paare.push(`<div class="sk-paar">${seite(x)}${x + 1 <= 604 ? seite(x + 1) : ''}</div>`);
   return `<div class="skizze">${paare.join('')}</div>`;
 }
+
+// Fortschritt langer Abschnitte als schmaler Balken: gleiche Bewertungen fließen zu einem Lauf zusammen, die aktuelle Āya leuchtet als Marke
+const balkenHTML = (n, pos, stand) => fortLaeufe(n, pos, stand).map(([k, m]) => `<i${k ? ` class="${k}"` : ''} style="flex-grow:${m}"></i>`).join('');
 
 // ---------- Üben ----------
 // Buchstabentaste unabhängig von Feststelltaste und Tastaturbelegung: lateinische Belegungen liefern den Buchstaben selbst (auch AZERTY, QWERTZ),
@@ -1114,7 +1125,7 @@ let asModul = null;
 const asLaden = () => asModul ??= import('./amstueck.js').catch(e => { asModul = null; throw e; });
 async function amstueckWahl() { const nr = zeigeNr, AS = await asLaden(); if (ansichtGilt(nr)) AS.wahl(asHelfer()); }
 // Was die Ansicht „Am Stück üben“ von hier braucht
-const asHelfer = () => ({ app, zurueckPfeil, zeigeNr: () => zeigeNr, ansichtGilt, navSetzen, toast, ruhig, wachHalten, dialog, doppelseitig, doppelseiten, paarHTML, seiteHolen, punktePop, hochzaehlen, qandil, ornBand, rangBand, rangFeier,
+const asHelfer = () => ({ app, zurueckPfeil, balkenHTML, zeigeNr: () => zeigeNr, ansichtGilt, navSetzen, toast, ruhig, wachHalten, dialog, doppelseitig, doppelseiten, paarHTML, seiteHolen, punktePop, hochzaehlen, qandil, ornBand, rangBand, rangFeier,
   stellenWahl, abschnittOptionen, buchstabe, uebersetzungSprache, uebersetzungZeigen, blaseSchliessen, zeige, aufraeumen: f => { uebenAufraeumen = f; }, ereignisseSetzen: l => { letzteEreignisse = l; } });
 // Symbole der runden Knöpfe der Übungsleiste (Aufnahme, Stopp, Wiedergabe, Pause): gezeichnet statt als Schriftzeichen, damit sie in jeder Schrift gleich groß sind und die Leiste sich beim Wechsel nicht verschiebt
 const IKONEN = { auf: '<circle cx="12" cy="12" r="6.5"/>', stopp: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>', play: '<path d="M8.5 5.5v13l10.5-6.5z"/>', pause: '<rect x="6.8" y="5.5" width="3.7" height="13" rx="1"/><rect x="13.5" y="5.5" width="3.7" height="13" rx="1"/>' };
@@ -1241,12 +1252,16 @@ async function ueben(idText, quelle, fokusText) {
   einmalBeiWechsel(mikroAus);
   wachHalten(true);   // Bildschirm bleibt beim Üben an, sonst bricht eine Aufnahme ab, wenn sich das Gerät sperrt
   einmalBeiWechsel(() => { if (!location.hash.startsWith('#ueben')) wachHalten(false); });
+  // Ḥizb und Ǧuzʾ: oben eine schmale Seitenleiste, die mit der aktuellen Āya mitläuft, unten ein Fortschrittsbalken statt der Punkte
+  const lang = istLang(e) && !ABF && art !== 'stelle';
+  const ayaSeite = new Map(); if (lang) for (const p of e.seiten) for (const z of D.L[p - 1]) if (z?.w) for (const w of z.w) if (!ayaSeite.has(w[1])) ayaSeite.set(w[1], p);
+  const lageKnopf = p => `<button class="seitenlage klein" data-lage="${p}" aria-label="${tx('ueben.seite_seite', { p, a: alsHtml(p % 2 ? tx('allg.rechte') : tx('allg.linke')) })}">${p % 2 ? tx('ueben.r') : tx('ueben.l')}</button>`;
   const zusatz = art === 'bonus' ? ` · ${tx('allg.bonus')}` : art === 'fehler' ? ` · ${tx('allg.wiederholung_nach_fehler')}` : art === 'festigen' ? ` · ${tx('allg.festigen')}` : '';
   app.innerHTML = `<div class="ueb-kopf"><button class="zurueck" id="zurueck" aria-label="${tx('allg.zurueck')}">${zurueckPfeil}</button>
-      <div class="info">${ABF ? `<b>${abfrageTitel()}</b>${['uebergang', 'mitte'].includes(ABF.art) ? ` · ${e.von[0]}:${e.von[1]}` : ''}` : art === 'stelle' ? `<b>${tx('ueben.fehlerstelle')}</b> · ${e.von[0]}:${e.von[1]}` : `${bereichText(e)}${e.nr ? ` · <span class="ab-nr" role="img" aria-label="${tx('allg.abschnitt')} ${e.nr}">${e.nr}</span>` : ''} · ${tx('ueben.ayat', { ayat: e.ayat })} · ${tx('allg.zeilen', { zeilen: e.zeilen })}`} · ${tx('ueben.s')} ${e.seiten.map(p => `${p}<button class="seitenlage klein" data-lage="${p}" aria-label="${tx('ueben.seite_seite', { p, a: alsHtml(p % 2 ? tx('allg.rechte') : tx('allg.linke')) })}">${p % 2 ? tx('ueben.r') : tx('ueben.l')}</button>`).join('<i class="s-trenn"></i>')}</div></div>
+      <div class="info">${ABF ? `<b>${abfrageTitel()}</b>${['uebergang', 'mitte'].includes(ABF.art) ? ` · ${e.von[0]}:${e.von[1]}` : ''}` : art === 'stelle' ? `<b>${tx('ueben.fehlerstelle')}</b> · ${e.von[0]}:${e.von[1]}` : `${bereichText(e)}${e.nr ? ` · <span class="ab-nr" role="img" aria-label="${tx('allg.abschnitt')} ${e.nr}">${e.nr}</span>` : ''} · ${tx('ueben.ayat', { ayat: e.ayat })} · ${tx('allg.zeilen', { zeilen: e.zeilen })}`} · ${lang ? `${tx('ueben.s_von_bis', { a: e.seiten[0], b: e.seiten[e.seiten.length - 1] })}<div class="s-leiste" id="s-leiste" role="group" aria-label="${tx('ueben.seiten_leiste')}">${e.seiten.map(p => `<span class="s-chip" data-p="${p}">${p}${lageKnopf(p)}</span>`).join('')}</div>` : `${tx('ueben.s')} ${e.seiten.map(p => `${p}${lageKnopf(p)}`).join('<i class="s-trenn"></i>')}`}</div></div>
     <div class="hinweisbox lageinfo verdeckt" id="lageinfo" style="margin:0 4px 10px"></div>
     <div class="seiten roller" id="seiten"></div><div class="nur-leser" id="ansage" aria-live="polite" lang="ar" dir="rtl"></div><div class="ab-platz"></div>
-    <div class="steuerung"><div class="innen"><div class="fort-zeile"><div class="punkte" id="punkte"></div><span class="zaehler" id="zaehler"></span></div><div class="arten verdeckt" id="arten"></div><div class="reihe" id="knoepfe"></div>
+    <div class="steuerung"><div class="innen"><div class="fort-zeile${lang ? ' lang' : ''}"><div class="punkte${lang ? ' balken' : ''}" id="punkte"></div><span class="zaehler" id="zaehler"></span></div><div class="arten verdeckt" id="arten"></div><div class="reihe" id="knoepfe"></div>
     <div class="zeile2"><span class="unter" id="hinweis"></span></div></div></div>
     ${art === 'stelle' ? '' : `<div class="einblendung" id="einbl"><div><div class="ueber">${e.nr ? tx('ueben.von', { sureName: sureName(e.von[0]), nr: e.nr, von_n: e.von_n }) : abschnittName(e)}${zusatz}</div><h2>${esc(e.titel)}</h2>
       <div class="ar" lang="ar">${sureArabisch(e.von[0])}</div>${doppelseiteSkizze(e)}</div></div>`}`;
@@ -1298,6 +1313,16 @@ async function ueben(idText, quelle, fokusText) {
     if (!zu) { lage.dataset.p = b.dataset.lage; lage.innerHTML = lageInfo(+b.dataset.lage); }
   };
   const spans = vi => [...seitenEl.querySelectorAll(`.w[data-v="${vi}"]`)];
+  // Seitenleiste langer Abschnitte: die Seite der aktuellen Āya ist hervorgehoben und rollt sanft in die Mitte der Leiste (nur waagerecht, die Ansicht bleibt stehen)
+  const sLeiste = app.querySelector('#s-leiste');
+  function leisteFolgen(vi) {
+    const p = ayaSeite.get(vi); if (!sLeiste?.isConnected || !p) return;
+    const alt = sLeiste.querySelector('.s-chip.jetzt'), neu = sLeiste.querySelector(`.s-chip[data-p="${p}"]`);
+    if (!neu) return;
+    if (alt !== neu) { alt?.classList.remove('jetzt'); alt?.removeAttribute('aria-current'); neu.classList.add('jetzt'); neu.setAttribute('aria-current', 'page'); }
+    const a = sLeiste.getBoundingClientRect(), b = neu.getBoundingClientRect(), d = (b.left + b.width / 2) - (a.left + a.width / 2);
+    if (Math.abs(d) > 2) sLeiste.scrollBy({ left: d, behavior: alt && alt !== neu && !ruhig() ? 'smooth' : 'auto' });
+  }
   const woerter = vi => spans(vi).filter(x => !x.classList.contains('ende'));   // die Wörter der Āya ohne ihr Verszeichen (das ist kein Wort)
   const K = app.querySelector('#knoepfe'), H = app.querySelector('#hinweis'), A = app.querySelector('#arten'), Zl = app.querySelector('#zaehler');
   // Āya in Teile bis zum jeweils nächsten Stoppzeichen zerlegen (Lā zählt nicht als Halt)
@@ -1455,7 +1480,8 @@ async function ueben(idText, quelle, fokusText) {
   // Wie viele Āyāt auf einmal verdeckt abgefragt werden (Einstellung); nur in der Hauptrunde und nicht bei Fehlerstellen, Kurzübungen und Lektionen
   const blockN = () => phase === 'haupt' && !ganz && art !== 'stelle' && !L ? Math.max(1, Math.min(5, +E.aufdeckZahl || 1)) : 1;
   function zeichneInnen() {
-    app.querySelector('#punkte').innerHTML = liste.map((a, i) => `<i class="${(phase === 'haupt' ? erg[i] : korr[i]) || (i === pos ? 'jetzt' : '')}"></i>`).join('');
+    app.querySelector('#punkte').innerHTML = lang ? balkenHTML(liste.length, pos, i => phase === 'haupt' ? erg[i] : korr[i]) : liste.map((a, i) => `<i class="${(phase === 'haupt' ? erg[i] : korr[i]) || (i === pos ? 'jetzt' : '')}"></i>`).join('');
+    if (lang && pos < liste.length) leisteFolgen(liste[pos]);
     app.querySelector('.fort-zeile').classList.toggle('korrektur', phase === 'korrektur');
     seitenEl.querySelectorAll('.naechste').forEach(x => x.classList.remove('naechste'));
     seitenEl.querySelectorAll('.dran').forEach(x => x.classList.remove('dran'));

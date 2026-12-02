@@ -1344,9 +1344,16 @@ html{scrollbar-gutter:stable}
 .nav-name{display:grid;justify-items:center;text-align:center;line-height:20px}
 .nav-name > span{grid-area:1/1}
 .nav-name > span + span{font-weight:700;visibility:hidden}
-/* Französisch hat die längsten Namen: bei großer Schrift wächst die Leiste nur bis 17 px, damit auf schmalen iPhones nichts über den Rand ragt */
-@media (max-width:429px){html[lang=fr] .nav a{font-size:min(var(--s-klein),17px)}}
-@media (max-width:359px){html[lang=fr] .nav a{font-size:13px}}
+/* Version 2.13: fünf gleich breite Spalten. Der Muṣḥaf steht in jeder Sprache genau auf der Mitte des Displays (auch von rechts nach links),
+   die anderen Menüs sitzen spiegelgleich daneben. Namen bleiben einzeilig; nur als Rückfallebene wird ein zu langer Name gekürzt. */
+.nav div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.nav a{min-width:0;padding-left:1px;padding-right:1px}
+.nav-name{max-width:100%}
+.nav-name > span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Große Schrift wächst in der Leiste nur so weit, wie die Spalte Platz hat (unter 360 px gilt weiter 13 px).
+   Französisch behält „Aujourd’hui“ ungekürzt und wird dafür etwas kleiner gesetzt. */
+.nav a{font-size:min(var(--s-klein),4.1vw)}
+html[lang=fr] .nav a{font-size:min(var(--s-klein),3.75vw)}
 .diagramm{position:relative;touch-action:pan-y;cursor:pointer;-webkit-tap-highlight-color:transparent;border-radius:6px}
 .diagramm:focus-visible{outline:2px solid var(--akzent);outline-offset:3px}
 .diagramm div.gewaehlt{opacity:1;background:var(--akzentT)}
@@ -1583,3 +1590,37 @@ button.abz-knopf:focus-visible{outline:3px solid var(--akzent);outline-offset:3p
 /* Projekt unterstützen (nur Android-App, Schalter in js/unterstuetzen.js) */
 .sp-knopf{display:flex;margin:14px 0 0}.sp-knopf .knopf{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;text-decoration:none}.sp-knopf svg{flex:none;width:18px;height:18px}
 .dialog-text .sp-dua{text-align:center;margin:12px 0 0}
+
+/* Ḥizb und Ǧuzʾ (2.13, Ali): Einblendung als Kartenstapel. Erste und letzte Seite mit Markierung, dazwischen die vollen Seiten als Stapel mit „Seite X bis Y“.
+   Die hinteren Karten ragen oben heraus (richtungsneutral, also in RTL gleich). Alle drei Karten gleich hoch. */
+.skizze.sk-lang{flex-wrap:nowrap;align-items:stretch;gap:14px;margin-top:36px}
+.sk-stapel{position:relative;isolation:isolate;display:flex;flex:none}
+.sk-stapel>.sk-seite{flex:1;border-radius:5px}
+.sk-stapel::before,.sk-stapel::after{content:'';position:absolute;z-index:-1;background:var(--seite2);border:1px solid rgba(176,128,58,.75);border-radius:5px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.sk-stapel::before{left:5px;right:5px;top:-7px;bottom:7px}
+.sk-stapel::after{left:10px;right:10px;top:-14px;bottom:14px;z-index:-2;opacity:.8}
+.sk-stapel[data-karten="1"]::before,.sk-stapel[data-karten="1"]::after,.sk-stapel[data-karten="2"]::after{display:none}
+.sk-voll{border-color:var(--akzent);box-shadow:0 0 0 1.5px var(--akzent),0 6px 14px var(--glow)}
+.sk-voll i.an{opacity:.55}
+.sk-seite.sk-voll span{font-size:var(--s-etikett);line-height:1.25;font-variant-numeric:lining-nums tabular-nums}
+
+/* Übungskopf langer Abschnitte: eine schmale Seitenleiste in einer Zeile, waagerecht rollbar, die Seite der aktuellen Āya hervorgehoben */
+.ueb-kopf .info:has(.s-leiste){flex:1 1 auto;min-width:0}
+.s-leiste{display:flex;gap:2px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:5px 0 0;padding:4px 10px;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
+.s-leiste::-webkit-scrollbar{display:none}
+.s-chip{flex:none;display:inline-flex;align-items:center;padding:2px 3px;padding-inline-start:8px;border-radius:999px;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums;transition:background .25s,color .25s}
+.s-chip .seitenlage.klein{margin:0;margin-inline-start:4px}
+.s-chip.jetzt{background:var(--hi);color:var(--text);font-weight:700;box-shadow:inset 0 0 0 1px var(--akzent)}
+@media (prefers-reduced-motion:reduce){.s-chip{transition:none}}
+
+/* Fortschritt langer Abschnitte: ein schmaler Balken statt eines Punkts je Āya; gleiche Bewertungen fließen zusammen, die aktuelle Āya ist eine leuchtende Marke */
+.fort-zeile.lang{flex-wrap:nowrap}
+.punkte.balken{flex:1 1 auto;min-width:110px;max-width:440px;height:6px;gap:0;flex-wrap:nowrap;align-self:center;border-radius:3px;background:var(--rand)}
+.punkte.balken i{width:auto;height:auto;min-width:0;flex-basis:0;flex-shrink:1;border-radius:0}
+.punkte.balken i:first-child{border-start-start-radius:3px;border-end-start-radius:3px}
+.punkte.balken i:last-child{border-start-end-radius:3px;border-end-end-radius:3px}
+.punkte.balken i.jetzt{flex-grow:0!important;flex-basis:8px;flex-shrink:0;border-radius:3px;box-shadow:0 0 0 2.5px var(--glow)}
+.fort-zeile.korrektur .punkte.balken{background:transparent;box-shadow:inset 0 0 0 1.5px var(--schlecht)}
+.fort-zeile.korrektur .punkte.balken i:not(.jetzt){box-shadow:none}
+.fort-zeile.korrektur .punkte.balken i.jetzt{background:var(--akzent)}
