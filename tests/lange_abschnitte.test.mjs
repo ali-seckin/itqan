@@ -125,7 +125,15 @@ test('Fester Übungskopf: Infozeile rollt weg, Zeile mit Zurück-Pfeil und Seite
   const r = css.match(/\n\.ueb-kopf\{position:sticky[^}]*\}/)[0];
   assert.match(r, /top:env\(safe-area-inset-top,0px\)/);
   assert.match(r, /z-index:20/);   // über dem Statusband (19), unter Steuerung (25), Vollbild (80) und Dialogen
-  assert.match(r, /background:var\(--bg\)/);
+  assert.doesNotMatch(r, /background/, 'in Ruhe durchsichtig: nichts ragt über den Rahmen der Muṣḥaf-Seite (2.15)');
+  // geklebt: Hintergrund und Übergang über die ganze Fensterbreite, per border-image-Überstand (macht die Seite nicht breiter)
+  assert.match(css, /\n\.ueb-kopf\.klebt\{border-image:linear-gradient\(var\(--bg\),var\(--bg\)\) fill 0\/0\/0 100vw\}/);
+  assert.match(css, /\n\.ueb-kopf\.klebt::after\{[^}]*top:100%;height:10px;border-image:linear-gradient\(var\(--bg\),transparent\) fill 0\/0\/0 100vw;/);
+  assert.doesNotMatch(css, /\n\.ueb-kopf::after\{/, 'kein Übergang in Ruhe');
+  assert.match(app, /kopf\.classList\.toggle\('klebt', window\.scrollY > 0\.5 && kopf\.getBoundingClientRect\(\)\.top <= oben \+ 1\)/);
+  assert.match(app, /removeEventListener\('scroll', pruefen\)/);
+  // am PC ohne R/L-Marke: gleicher Abstand links und rechts, der Kreis um die aktuelle Seite sitzt mittig
+  assert.match(css, /\nbody\.doppelt \.s-chip\{padding-inline:8px\}/);
   assert.match(css, /html:has\(body\[data-ansicht=ueben\]\)\{scroll-padding-top:calc\(env\(safe-area-inset-top,0px\) \+ var\(--uebkopf,44px\) \+ 14px\)\}/);
 });
 

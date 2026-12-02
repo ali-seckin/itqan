@@ -1609,8 +1609,9 @@ button.abz-knopf:focus-visible{outline:3px solid var(--akzent);outline-offset:3p
 .s-leiste{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;overscroll-behavior-y:auto;touch-action:pan-x pan-y;scrollbar-width:none;margin:0;padding:4px 10px;
   -webkit-mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent);mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent)}
 .s-leiste::-webkit-scrollbar{display:none}
-.s-chip{flex:none;display:inline-flex;align-items:center;padding:2px 3px;padding-inline-start:8px;border-radius:999px;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums;transition:background .25s,color .25s}
+.s-chip{flex:none;display:inline-flex;align-items:center;justify-content:center;padding:2px 3px;padding-inline-start:8px;border-radius:999px;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums;transition:background .25s,color .25s}
 .s-chip .seitenlage.klein{margin:0;margin-inline-start:4px}
+body.doppelt .s-chip{padding-inline:8px}   /* am PC ist die R/L-Marke ausgeblendet: gleicher Abstand links und rechts, der Kreis sitzt mittig um die Zahl */
 .s-chip.jetzt{background:var(--hi);color:var(--text);font-weight:700;box-shadow:inset 0 0 0 1px var(--akzent)}
 @media (prefers-reduced-motion:reduce){.s-chip{transition:none}}
 
@@ -1629,8 +1630,11 @@ button.abz-knopf:focus-visible{outline:3px solid var(--akzent);outline-offset:3p
    Die Infozeile darüber rollt weg, damit der feste Teil flach bleibt. Er sitzt unter der Uhr (Band body::before deckt die Statusleiste),
    liegt unter Vollbild, Dialogen und Führung, und Scroll-Ziele halten Abstand zu ihm (--uebkopf, gesetzt in kopfFest). */
 .ueb-zeile{font-size:var(--s-klein);color:var(--leise);padding:0 6px;padding-inline-start:36px;margin-bottom:2px}
-.ueb-kopf{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);margin-inline:-5px;padding-inline:11px;padding-block:2px}
-.ueb-kopf::after{content:'';position:absolute;left:0;right:0;top:100%;height:10px;background:linear-gradient(var(--bg),transparent);pointer-events:none}
+.ueb-kopf{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;margin-inline:-5px;padding-inline:11px;padding-block:2px}
+/* Erst wenn er oben klebt (Klasse klebt aus kopfFest), deckt er die ganze Fensterbreite ab, mit weichem Übergang darunter. border-image mit Überstand
+   malt über die Spalte hinaus, ohne die Seite breiter zu machen (kein waagrechtes Rollen). In Ruhe bleibt der Kopf durchsichtig und ragt nicht in den Seitenrahmen. */
+.ueb-kopf.klebt{border-image:linear-gradient(var(--bg),var(--bg)) fill 0/0/0 100vw}
+.ueb-kopf.klebt::after{content:'';position:absolute;left:0;right:0;top:100%;height:10px;border-image:linear-gradient(var(--bg),transparent) fill 0/0/0 100vw;pointer-events:none}
 html:has(body[data-ansicht=ueben]){scroll-padding-top:calc(env(safe-area-inset-top,0px) + var(--uebkopf,44px) + 14px)}
 body.doppelt[data-ansicht=ueben] .ueb-zeile{max-width:900px;margin-left:auto;margin-right:auto}
 .s-leiste .seitenlage.klein::after{inset:-4px -6px}   /* Trefferfläche bleibt groß, ragt aber nicht über die Leiste hinaus (sonst wäre sie auch senkrecht rollbar) */

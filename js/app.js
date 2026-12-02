@@ -1119,7 +1119,15 @@ function kopfFest(kopf, beiWechsel) {
   setzen();
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(setzen) : null;
   ro?.observe(kopf);
-  beiWechsel(() => { ro?.disconnect(); document.documentElement.style.removeProperty('--uebkopf'); });
+  // Klebt der Kopf oben (gerollt), bekommt er Hintergrund über die ganze Fensterbreite und den weichen Übergang darunter (2.15, PC-Test).
+  // In Ruhe bleibt er durchsichtig und ohne Übergang, damit nichts über den Rahmen der Muṣḥaf-Seite ragt.
+  let bild = 0;
+  const klebt = () => { bild = 0; if (!kopf.isConnected) return; const oben = parseFloat(getComputedStyle(kopf).top) || 0;
+    kopf.classList.toggle('klebt', window.scrollY > 0.5 && kopf.getBoundingClientRect().top <= oben + 1); };
+  const pruefen = () => { if (!bild) bild = requestAnimationFrame(klebt); };
+  klebt();
+  window.addEventListener('scroll', pruefen, { passive: true }); window.addEventListener('resize', pruefen);
+  beiWechsel(() => { ro?.disconnect(); window.removeEventListener('scroll', pruefen); window.removeEventListener('resize', pruefen); if (bild) cancelAnimationFrame(bild); document.documentElement.style.removeProperty('--uebkopf'); });
 }
 // Unterkante des festen Kopfes im Fenster (0 ohne Kopf): darunter beginnt der sichtbare Text
 const kopfUnten = () => Math.max(0, document.querySelector('.ueb-kopf')?.getBoundingClientRect().bottom || 0);
